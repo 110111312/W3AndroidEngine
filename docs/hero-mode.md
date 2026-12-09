@@ -361,15 +361,24 @@ Settled, and no longer up for renegotiation without a good reason:
     is the point of a plan. Edits are local-player state for now; when multiplayer is targeted they become commands,
     which is why every edit goes through `MacroPlanExecutor`'s own add/sooner/later/remove and not through the panel's
     drawing code.
-    **The pair draws the design's buttons, not a number and a word.** Each round button carries the icon of the first
-    entry on the sheet it opens -- the building at the head of the build list, the first unit the halls train -- with the
-    count of waiting tickets as a badge on the ring's shoulder. The first build drew a gold ring with the count in the
-    middle and the word `build` under it, which is what "still the old one, not the icon one" meant.
+    **The pair draws the design's buttons, not a number and a word.** Each button carries the icon of the first entry
+    on the sheet it opens -- the building at the head of the build list, the first unit the halls train -- with the count
+    of waiting tickets as a badge on the frame's corner. Two earlier builds got this wrong in different ways: the first
+    drew a gold ring with the count in the middle and the word `build` under it, and the second put a square icon inside
+    that ring, which read as "a circle around a square icon". The frame is square because a square texture cannot be
+    clipped to a circle without a shader or a stencil, and the game's own command card is square anyway.
     **Where the pair sits is computed, not judged by eye.** The hero tray's topmost drawing is not a circle but the
     ultimate's learn badge, 172.7dp above the interface's bottom edge, and the first build put the lower button 23dp
     over it -- close enough to read as part of the arc. `HeroTray.clusterTopDp()` now reports that height and
     `MacroLayout.buttonCentreDp` stacks the pair a documented `BUTTON_AIR` (50dp) above it, so the buttons cannot end
     up on the skills again when the tray's numbers change; `MacroButtonPlacementTest` pins the arithmetic.
+    **The queue is the plan, never the executor's last word about it.** It used to be built from the states the
+    executor publishes on a beat, so a ticket removed between two beats was still drawn: the row you had just deleted
+    stayed on the sheet. It is now one entry per ticket in the plan, in the plan's order, each with its published state
+    when there is one and a ready stand-in when there is not; `MacroPlanStatesTest` holds both cases down.
+    **Numbers are set on a fixed advance.** The game's font gives `1` almost no advance -- the resource bar draws `10`
+    with the digits overlapping -- so "19 tickets" printed the 1 on top of the 9. Every digit in the panel now takes the
+    width of the widest digit of its font, which also lines a column of numbers up.
     **The layout is data, and it is checked against the sketch.** `MacroLayout.Sheet` computes every dp the sheet is
     drawn and hit-tested with from the screen size alone, `MacroSheetTest` holds those numbers against the sketch's CSS
     and writes the same layout as an SVG in `core/build/reports/macro-sheet.svg`, and the panel draws from that record

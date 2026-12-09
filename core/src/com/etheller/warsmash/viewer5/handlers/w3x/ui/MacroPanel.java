@@ -2,7 +2,9 @@ package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
@@ -142,6 +144,11 @@ final class MacroPanel {
 	/** The two buttons' art, cached: the icons of the sheets' first entries, which do not change between closes. */
 	private Texture artBuild;
 	private Texture artArmy;
+	/** The font whose digits were last measured, and their fixed advance. */
+	private BitmapFont digitFont;
+	private float digitWidth;
+	/** One glyph laid out per character, per font: a string drawn a character at a time is otherwise 200 layouts a frame. */
+	private final Map<BitmapFont, Map<Character, GlyphLayout>> glyphs = new HashMap<>();
 	private BitmapFont captionFont;
 	private int captionPx;
 	private BitmapFont titleFont;
@@ -538,26 +545,33 @@ final class MacroPanel {
 	}
 
 	/** The tickets of the plan in the order the executor buys them, with the ones added since the last pass in place. */
-	private List<TicketState> tickets(final MacroPlanExecutor executor) {
-		final List<TicketState> tickets = new ArrayList<>();
-		for (final TicketState state : executor.getStates()) {
-			tickets.add(state);
-		}
-		for (final MacroTicket ticket : executor.getPlan().getTickets()) {
-			boolean known = false;
-			for (final TicketState state : tickets) {
+	/**
+	 * The plan as the queue draws it: one entry per ticket in the plan, in the plan's order, each with the state the
+	 * executor last published for it.
+	 * <p>
+	 * The plan is the source, not the states. Building this from {@code getStates()} instead meant a removed ticket was
+	 * still drawn until the next pass published new states -- the row you had just deleted stayed on the sheet, which is
+	 * exactly how it was reported. A ticket with no state yet (added since the last pass) has nothing to wait for, so a
+	 * ready one stands in until the executor speaks.
+	 */
+	static List<TicketState> planStates(final List<MacroTicket> plan, final List<TicketState> states) {
+		final List<TicketState> ordered = new ArrayList<>(plan.size());
+		for (int i = 0; i < plan.size(); i++) {
+			final MacroTicket ticket = plan.get(i);
+			TicketState found = null;
+			for (final TicketState state : states) {
 				if (state.getTicket() == ticket) {
-					known = true;
+					found = state;
 					break;
 				}
 			}
-			if (!known) {
-				// Added since the last pass: it has no state yet, and a ticket with no state has nothing to wait for.
-				tickets.add(TicketState.ready(executor.getPlan().indexOf(ticket), ticket));
-			}
+			ordered.add((found != null) ? found : TicketState.ready(i, ticket));
 		}
-		tickets.sort((first, second) -> Integer.compare(first.getNumber(), second.getNumber()));
-		return tickets;
+		return ordered;
+	}
+
+	private List<TicketState> tickets(final MacroPlanExecutor executor) {
+		return planStates(executor.getPlan().getTickets(), executor.getStates());
 	}
 
 	/**
@@ -674,66 +688,66 @@ final class MacroPanel {
 		Gdx.gl.glDisable(GL20.GL_BLEND);
 		batch.begin();
 		final BitmapFont title = titleFont();
-		final BitmapFont chip = chipFont();
-		if ((title == null) || (chip == null)) {
+		if (title == null) {
 			return;
 		}
 		buttonFace(batch, shapes, Sheet.BUILD, title, count(executor, false));
 		buttonFace(batch, shapes, Sheet.ARMY, title, count(executor, true));
 	}
 
-	/** The ring the art sits in: gold, then the panel's own dark 2dp inside, so the art reads as framed. */
+	/** The frame the art sits in: gold, then the panel's own dark 1dp inside, so the art reads as framed. */
 	private void button(final ShapeRenderer shapes, final Sheet which) {
 		final float cx = sx(buttonCentreX());
 		final float cy = sy(buttonCentreY(which));
-		final float radius = dp(BUTTON_RADIUS);
+		final float half = dp(BUTTON_RADIUS);
 		shapes.setColor(GOLD);
-		shapes.circle(cx, cy, radius, 28);
+		shapes.rect(cx - half, cy - half, half * 2f, half * 2f);
 		shapes.setColor(PANEL_COLOR);
-		shapes.circle(cx, cy, radius - dp(2f), 28);
+		shapes.rect(cx - half + dp(2f), cy - half + dp(2f), (half * 2f) - dp(4f), (half * 2f) - dp(4f));
 	}
 
 	/**
-	 * One round button, the design's: the art of what it opens filling the ring, and the number of tickets waiting in
-	 * it as a small badge on the ring's shoulder.
+	 * One button: the art of what it opens filling the frame, and the number of tickets waiting in it as a small badge
+	 * on the frame's corner.
 	 * <p>
 	 * The art is the icon of the first thing on that sheet -- the building at the head of the build list, the first unit
-	 * the halls train -- so the button shows the sheet rather than a word for it. It is drawn as the square inscribed in
-	 * the ring: a circle would need a shader or a stencil to clip a square texture, and the corners of the inscribed
-	 * square touch the ring anyway. With no icon to draw (before the first rebuild, or a race whose icons have not
-	 * loaded) the ring keeps the count alone, which is what the old button was.
+	 * the halls train -- so the button shows the sheet rather than a word for it. It was drawn inside a ring first, which
+	 * read as a circle around a square icon: a square texture cannot be clipped to a circle without a shader or a
+	 * stencil, and the game's own command card draws square buttons anyway, so the frame is square and the art fills it.
+	 * With no icon to draw (before the first rebuild) the frame keeps the count alone.
 	 */
 	private void buttonFace(final SpriteBatch batch, final ShapeRenderer shapes, final Sheet which,
 			final BitmapFont title, final int count) {
 		final float cx = sx(buttonCentreX());
 		final float cy = sy(buttonCentreY(which));
-		final float radius = dp(BUTTON_RADIUS);
+		final float half = dp(BUTTON_RADIUS);
 		final Texture art = buttonArt(which);
 		if (art != null) {
-			final float side = radius * 1.41f;
+			final float side = (half * 2f) - dp(4f);
 			batch.setColor(1f, 1f, 1f, 1f);
 			batch.draw(art, cx - (side / 2f), cy - (side / 2f), side, side);
 		}
 		if (count < 0) {
 			return;
 		}
-		// The badge sits on the ring's upper right, gold on the panel's own dark, as the sketch draws it.
-		final float badgeX = cx + (radius * 0.62f);
-		final float badgeY = cy + (radius * 0.62f);
-		final float badgeRadius = dp(9f);
+		// The badge hangs off the frame's upper right corner, gold on the panel's own dark.
+		final float badgeX = cx + half - dp(5f);
+		final float badgeY = cy + half - dp(5f);
+		final float badgeHalf = dp(8f);
 		batch.end();
 		shapes.setProjectionMatrix(batch.getProjectionMatrix());
 		shapes.begin(ShapeType.Filled);
 		Gdx.gl.glEnable(GL20.GL_BLEND);
 		shapes.setColor(GOLD);
-		shapes.circle(badgeX, badgeY, badgeRadius, 16);
+		shapes.rect(badgeX - badgeHalf, badgeY - badgeHalf, badgeHalf * 2f, badgeHalf * 2f);
 		shapes.setColor(PANEL_COLOR);
-		shapes.circle(badgeX, badgeY, badgeRadius - dp(1.5f), 16);
+		shapes.rect(badgeX - badgeHalf + dp(1.5f), badgeY - badgeHalf + dp(1.5f), (badgeHalf * 2f) - dp(3f),
+				(badgeHalf * 2f) - dp(3f));
 		shapes.end();
 		Gdx.gl.glDisable(GL20.GL_BLEND);
 		batch.begin();
 		title.setColor(GOLD);
-		centred(batch, title, Integer.toString(count), badgeX, badgeY - (dp(5f)));
+		centred(batch, title, Integer.toString(count), badgeX, badgeY - dp(4f));
 	}
 
 	/** The icon of the first thing on the sheet this button opens: what the button is for, drawn rather than named. */
@@ -1087,32 +1101,86 @@ final class MacroPanel {
 		if (text.isEmpty()) {
 			return;
 		}
-		this.layout.setText(font, text);
-		if (this.layout.width > maxWidth) {
+		if (width(font, text) > maxWidth) {
 			int end = text.length();
-			while ((end > 1) && (this.layout.width > maxWidth)) {
+			while ((end > 1) && (width(font, text.substring(0, end)) > maxWidth)) {
 				end--;
-				this.layout.setText(font, text.substring(0, end));
 			}
+			digits(batch, font, text.substring(0, end), x, y);
+			return;
 		}
-		font.draw(batch, this.layout, x, y);
+		digits(batch, font, text, x, y);
 	}
 
-	/** Text that ends at a given x: the food number, an owned count, a row's number -- all right-aligned. */
+	/**
+	 * Text drawn a character at a time, with every digit given the same advance.
+	 * <p>
+	 * The game's font gives {@code 1} almost no advance, so "19 tickets" prints as the 1 on top of the 9 -- the same
+	 * defect that draws "10" in the resource bar with the digits overlapping, which is the game's own HUD and not this
+	 * panel. Every number here is a count, a page range or a price, so the digits are set on a fixed advance taken from
+	 * {@code 0}: a column of numbers lines up, and a 1 can never sit on the digit after it.
+	 */
+	private void digits(final SpriteBatch batch, final BitmapFont font, final String text, final float x,
+			final float y) {
+		float at = x;
+		for (int i = 0; i < text.length(); i++) {
+			final char c = text.charAt(i);
+			final GlyphLayout glyph = glyph(font, c);
+			font.draw(batch, glyph, at, y);
+			at += Character.isDigit(c) ? digitAdvance(font) : glyph.width;
+		}
+	}
+
+	/** One digit's width: the widest of them, so no digit can reach into the one after it. */
+	private float digitAdvance(final BitmapFont font) {
+		if ((this.digitFont == font) && (this.digitWidth > 0f)) {
+			return this.digitWidth;
+		}
+		this.digitFont = font;
+		this.digitWidth = 0f;
+		for (int d = 0; d <= 9; d++) {
+			this.layout.setText(font, Integer.toString(d));
+			this.digitWidth = Math.max(this.digitWidth, this.layout.width);
+		}
+		return this.digitWidth;
+	}
+
+	/** The width text takes at the panel's own spacing: digits on their fixed advance, the rest as the font sets them. */
+	private float width(final BitmapFont font, final String text) {
+		float total = 0f;
+		for (int i = 0; i < text.length(); i++) {
+			final char c = text.charAt(i);
+			total += Character.isDigit(c) ? digitAdvance(font) : glyph(font, c).width;
+		}
+		return total;
+	}
+
+	/** One character, laid out once per font. */
+	private GlyphLayout glyph(final BitmapFont font, final char c) {
+		Map<Character, GlyphLayout> laidOut = this.glyphs.get(font);
+		if (laidOut == null) {
+			laidOut = new HashMap<>();
+			this.glyphs.put(font, laidOut);
+		}
+		GlyphLayout glyph = laidOut.get(c);
+		if (glyph == null) {
+			glyph = new GlyphLayout(font, String.valueOf(c));
+			laidOut.put(c, glyph);
+		}
+		return glyph;
+	}
+
 	private void rightAligned(final SpriteBatch batch, final BitmapFont font, final String text, final float rightX,
 			final float y, final float maxWidth) {
 		if (text.isEmpty()) {
 			return;
 		}
-		this.layout.setText(font, text);
-		final float width = Math.min(this.layout.width, maxWidth);
-		font.draw(batch, this.layout, rightX - width, y);
+		digits(batch, font, text, rightX - Math.min(width(font, text), maxWidth), y);
 	}
 
 	private void centred(final SpriteBatch batch, final BitmapFont font, final String text, final float centreX,
 			final float y) {
-		this.layout.setText(font, text);
-		font.draw(batch, this.layout, centreX - (this.layout.width / 2f), y);
+		digits(batch, font, text, centreX - (width(font, text) / 2f), y);
 	}
 
 	private BitmapFont chipFont() {
@@ -1121,6 +1189,7 @@ final class MacroPanel {
 			return this.chipFont;
 		}
 		this.chipPx = pixels;
+		this.glyphs.clear();
 		this.chipFont = SessionResources.track(this.ui.rootFrame.generateFont(fontSize(pixels)));
 		return this.chipFont;
 	}
@@ -1131,6 +1200,7 @@ final class MacroPanel {
 			return this.captionFont;
 		}
 		this.captionPx = pixels;
+		this.glyphs.clear();
 		this.captionFont = SessionResources.track(this.ui.rootFrame.generateFont(fontSize(pixels)));
 		return this.captionFont;
 	}
@@ -1141,6 +1211,7 @@ final class MacroPanel {
 			return this.titleFont;
 		}
 		this.titlePx = pixels;
+		this.glyphs.clear();
 		this.titleFont = SessionResources.track(this.ui.rootFrame.generateFont(fontSize(pixels)));
 		return this.titleFont;
 	}
