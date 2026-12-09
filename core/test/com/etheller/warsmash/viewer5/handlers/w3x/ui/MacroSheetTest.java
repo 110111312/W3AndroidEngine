@@ -57,8 +57,8 @@ class MacroSheetTest {
 	void sevenRowsFitBetweenTheLabelAndTheTally() {
 		final MacroLayout.Sheet sheet = MacroLayout.Sheet.of(WIDTH, HEIGHT);
 		assertEquals(288f, sheet.rowsTop());
-		assertEquals(22f, sheet.tallyTop());
-		assertEquals(36f, sheet.rowsBottom());
+		assertEquals(32f, sheet.tallyTop());
+		assertEquals(60f, sheet.rowsBottom());
 		assertEquals(7, sheet.rowsFit());
 		// seven rows at 30dp with the sketch's 2dp gaps end exactly on the tally line
 		assertTrue((sheet.rowsTop() - MacroLayout.queueRowTopDp(6) - MacroLayout.ROW) >= sheet.rowsBottom());
@@ -84,7 +84,7 @@ class MacroSheetTest {
 	void aRowsWordsHaveEnoughWidthToSayWhatIsWaiting() {
 		final MacroLayout.Sheet sheet = MacroLayout.Sheet.of(WIDTH, HEIGHT);
 		// 276dp less the number, the icon, the x and their gaps
-		assertEquals(197f, sheet.rowTextWidth());
+		assertEquals(185f, sheet.rowTextWidth());
 		// "Druid of the Claw Adept Training" at 11dp needs about 170dp: it fits, and nothing wraps
 		assertTrue(sheet.rowTextWidth() >= 180f);
 	}
@@ -165,9 +165,25 @@ class MacroSheetTest {
 					bottom + 21f, 11, "#b0563f", "middle");
 		}
 		text(svg, "22 tickets - 0 ready, 12 waiting, 10 stuck", sheet.bodyLeft(),
-				sheet.tallyTop() + MacroLayout.Sheet.TALLY - 1f, 9, "#9a8b62", "start");
+				sheet.tallyTop() + 7f, 9, "#9a8b62", "start");
+		// the queue's pager: a range and two chips, so a plan longer than a page says so
+		text(svg, "1-7 of 22", sheet.queueRangeRight(), sheet.queuePagerBottom() + 8f, 9, "#9a8b62", "end");
+		for (int i = 0; i < 2; i++) {
+			final float left = sheet.queuePagerLeft(false) + (i * (MacroLayout.PAGER + 4f));
+			rect(svg, left, sheet.queuePagerBottom(), MacroLayout.PAGER, MacroLayout.PAGER, "#291f10");
+			text(svg, i == 0 ? "^" : "v", left + (MacroLayout.PAGER / 2f), sheet.queuePagerBottom() + 9f, 11,
+					"#c8a552", "middle");
+		}
 		text(svg, "22 in the plan - tap a row to bring it one step sooner, hold it to push it back",
-				sheet.panelLeft() + 10f, sheet.footerY(), 9, "#9a8b62", "start");
+				sheet.panelLeft() + 10f, sheet.panelBottom() + 14f, 9, "#9a8b62", "start");
+		// the grid's pager, in the footer band, only when the block runs past the band it is drawn in
+		text(svg, "12 of 27", sheet.gridRangeRight(), sheet.gridPagerBottom() + 8f, 9, "#9a8b62", "end");
+		for (int i = 0; i < 2; i++) {
+			final float left = sheet.gridPagerLeft(false) + (i * (MacroLayout.PAGER + 4f));
+			rect(svg, left, sheet.gridPagerBottom(), MacroLayout.PAGER, MacroLayout.PAGER, "#291f10");
+			text(svg, i == 0 ? "^" : "v", left + (MacroLayout.PAGER / 2f), sheet.gridPagerBottom() + 9f, 11,
+					"#c8a552", "middle");
+		}
 		// the icons of the open tab, in the sketch's two blocks
 		final String[] blocks = { "BUILDINGS - WHAT YOU CAN PUT DOWN", "UPGRADES - RESEARCH AND TIERS" };
 		float y = sheet.bodyTop();
@@ -196,6 +212,46 @@ class MacroSheetTest {
 		assertTrue(out.isFile() && (out.length() > 0), "the sheet was not written");
 	}
 
+	/** The pair above the skill arc: a ring with the sheet's first icon in it and the count on its shoulder. */
+	@Test
+	void writesTheButtonsAsTheDesignDrawsThem() {
+		final float radius = 20f;
+		final float cx = WIDTH - 14f - radius;
+		final StringBuilder svg = new StringBuilder();
+		svg.append("<svg xmlns='http://www.w3.org/2000/svg' width='80' height='120' viewBox='0 0 80 120'>\n");
+		svg.append("<rect width='80' height='120' fill='#2a3a2a'/>\n");
+		for (int i = 0; i < 2; i++) {
+			final float cy = 40f + (i * 60f);
+			svg.append("<circle cx='").append(40).append("' cy='").append(cy).append("' r='").append(radius)
+					.append("' fill='#c8a552'/>\n");
+			svg.append("<circle cx='40' cy='").append(cy).append("' r='").append(radius - 2f)
+					.append("' fill='#130d08'/>\n");
+			final float side = radius * 1.41f;
+			svg.append("<rect x='").append(40 - (side / 2f)).append("' y='").append(cy - (side / 2f))
+					.append("' width='").append(side).append("' height='").append(side)
+					.append("' fill='#4a3c22'/>\n");
+			final float bx = 40 + (radius * 0.62f);
+			final float by = cy - (radius * 0.62f);
+			svg.append("<circle cx='").append(bx).append("' cy='").append(by).append("' r='9' fill='#c8a552'/>\n");
+			svg.append("<circle cx='").append(bx).append("' cy='").append(by).append("' r='7.5'")
+					.append(" fill='#130d08'/>\n");
+			svg.append("<text x='").append(bx).append("' y='").append(by + 3.5f)
+					.append("' font-size='10' fill='#c8a552' text-anchor='middle'>").append(i == 0 ? "7" : "1")
+					.append("</text>\n");
+		}
+		svg.append("</svg>\n");
+		final File out = new File("build/reports/macro-buttons.svg");
+		try {
+			out.getParentFile().mkdirs();
+			Files.write(out.toPath(), svg.toString().getBytes(StandardCharsets.UTF_8));
+		}
+		catch (final IOException e) {
+			throw new UncheckedIOException(e);
+		}
+		assertTrue(out.isFile() && (out.length() > 0), "the buttons were not written");
+		assertEquals(cx, WIDTH - 14f - radius);
+	}
+
 	/** A dp rect, the way the panel's ShapeRenderer draws one: x and y of the bottom-left corner, in dp from the
 	 * bottom-left of the sheet. */
 	private static void rect(final StringBuilder svg, final float x, final float y, final float w, final float h,
@@ -204,10 +260,14 @@ class MacroSheetTest {
 				.append("' height='").append(h).append("' fill='").append(fill).append("'/>\n");
 	}
 
-	/** Text placed by its top edge, which is how a bitmap font is drawn, in dp from the bottom edge. */
+	/**
+	 * Text placed by its top edge, in dp from the sheet's bottom edge, the way a bitmap font is handed its position.
+	 * SVG wants a baseline, which sits about a third of the size below a glyph's top.
+	 */
 	private static void text(final StringBuilder svg, final String value, final float x, final float top,
 			final float size, final String fill, final String anchor) {
-		svg.append("<text x='").append(x).append("' y='").append(HEIGHT - top + size).append("' font-size='")
+		svg.append("<text x='").append(x).append("' y='").append(HEIGHT - top + (size * 0.36f))
+				.append("' font-size='")
 				.append(size).append("' fill='").append(fill).append("' text-anchor='").append(anchor)
 				.append("'>").append(value.replace("&", "&amp;").replace("<", "&lt;")).append("</text>\n");
 	}

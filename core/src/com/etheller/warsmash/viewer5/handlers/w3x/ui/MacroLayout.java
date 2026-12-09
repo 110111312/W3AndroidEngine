@@ -28,6 +28,13 @@ final class MacroLayout {
 	/** The square a ticket's number sits in, and the one its minus sits in: both inside the cell's own bounds. */
 	static final float CHIP = 15f;
 	/**
+	 * A pager chip, and the range beside it: "1-7 of 22". A list longer than the column it is drawn in has to say so --
+	 * the seven rows of a twenty-ticket plan look like the whole plan otherwise -- and the chips have to be as tappable
+	 * as a row, which 26dp is and the 12dp glyph they replaced was not.
+	 */
+	static final float PAGER = 26f;
+	static final float RANGE_WIDTH = 54f;
+	/**
 	 * Air between the top of the hero tray and the lower of the two round macro buttons. The tray's learn badge is the
 	 * topmost thing it draws, so a button sitting on that badge reads as part of the skill arc: the pair starts a clear
 	 * 50dp above it instead of being tuned by eye against a screenshot.
@@ -108,9 +115,9 @@ final class MacroLayout {
 		static final float MARGIN = 8f;
 		static final float QUEUE_GAP = 8f;
 		static final float LABEL = 14f;
-		static final float TALLY = 12f;
+		static final float TALLY = 26f;
 		static final float SECTION_GAP = 6f;
-		static final float INFO = 16f;
+		static final float INFO = 26f;
 		static final float TAB_WIDTH = 62f;
 		static final float TAB_GAP = 4f;
 		static final float CHIP_HEIGHT = 18f;
@@ -126,7 +133,7 @@ final class MacroLayout {
 		static final float ROW_ICON = 23f;
 		static final float ROW_NUMBER = 20f;
 		static final float ROW_TEXT = 6f;
-		static final float ROW_REMOVE = 22f;
+		static final float ROW_REMOVE = 34f;
 		static final float ROW_EDGE = 2f;
 
 		/** The sheet on a screen of this size: the whole screen less a margin, the resource bar left visible. */
@@ -179,6 +186,33 @@ final class MacroLayout {
 
 		float footerY() {
 			return panelBottom + INFO - 3f;
+		}
+
+		/** The queue's pager: down (the later page) at the queue's right end, up just left of it. */
+		float queuePagerLeft(final boolean down) {
+			return queueRight - PAGER - (down ? 0f : (PAGER + 4f));
+		}
+
+		/** The grid's pager, in the footer band at the panel's right edge. */
+		float gridPagerLeft(final boolean down) {
+			return bodyRight - PAGER - (down ? 0f : (PAGER + 4f));
+		}
+
+		float queuePagerBottom() {
+			return tallyTop;
+		}
+
+		float gridPagerBottom() {
+			return panelBottom + 1f;
+		}
+
+		/** Where a range's text ends: butted against the first chip of its pager. */
+		float queueRangeRight() {
+			return queuePagerLeft(false) - 4f;
+		}
+
+		float gridRangeRight() {
+			return gridPagerLeft(false) - 4f;
 		}
 
 		/** The width a row's name and state have before the x: what is left of the row after number, icon and x. */

@@ -352,12 +352,19 @@ Settled, and no longer up for renegotiation without a good reason:
     (variant A): the plan down the left as one queue -- number, icon, name, and what the ticket is waiting for -- and
     the icons of the open tab to its right, buildings and researches under their own headings or one flat list of what
     the halls train. The queue is the same on both tabs because a tab is a place to add, not a second plan.
-    On a touch screen the sketch's scroll is **two arrows**: drags belong to the stick and to aiming. A tap on a row
+    On a touch screen the sketch's scroll is **two 26dp pager chips with the range beside them** -- `1-7 of 22`,
+    `12 of 27` -- because a list whose end is off the screen and unmentioned reads as the whole list, which is exactly
+    how the first build was reported ("the list is not scrollable, so I don't know what's after those first ones").
+    Drags belong to the stick and to aiming, so the pages are tapped, not dragged. A tap on a row
     makes it one number sooner, a long press one number later, the `x` removes it, and an available icon adds a ticket
     at the end -- **taps only**, and a locked icon still adds, because planning a locked building and watching it wait
     is the point of a plan. Edits are local-player state for now; when multiplayer is targeted they become commands,
     which is why every edit goes through `MacroPlanExecutor`'s own add/sooner/later/remove and not through the panel's
     drawing code.
+    **The pair draws the design's buttons, not a number and a word.** Each round button carries the icon of the first
+    entry on the sheet it opens -- the building at the head of the build list, the first unit the halls train -- with the
+    count of waiting tickets as a badge on the ring's shoulder. The first build drew a gold ring with the count in the
+    middle and the word `build` under it, which is what "still the old one, not the icon one" meant.
     **Where the pair sits is computed, not judged by eye.** The hero tray's topmost drawing is not a circle but the
     ultimate's learn badge, 172.7dp above the interface's bottom edge, and the first build put the lower button 23dp
     over it -- close enough to read as part of the arc. `HeroTray.clusterTopDp()` now reports that height and

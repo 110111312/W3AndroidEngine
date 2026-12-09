@@ -43,6 +43,9 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
  * dp, so the drawing, the hit test and the test that holds the sheet against the sketch all read one set of numbers,
  * and the same set is written out as a picture by {@code MacroSheetTest}.
  * <p>
+ * The two round buttons carry the design's art: the icon of the first thing on the sheet they open, with the count of
+ * waiting tickets as a badge on the ring's shoulder, rather than a number with a word under it.
+ * <p>
  * Four deliberate departures from the sketch, each for a reason the sketch could not have: the queue pages with two
  * arrows instead of scrolling, because on a touch screen a scroll has to swallow drags and drags belong to the stick and
  * to aiming; a locked icon still adds its ticket, as issue #28 settled, because planning a locked building and watching
@@ -136,6 +139,9 @@ final class MacroPanel {
 	/** What the last tap was about, in words, under the grid: the name a cell does not print. */
 	private String info = "";
 
+	/** The two buttons' art, cached: the icons of the sheets' first entries, which do not change between closes. */
+	private Texture artBuild;
+	private Texture artArmy;
 	private BitmapFont captionFont;
 	private int captionPx;
 	private BitmapFont titleFont;
@@ -418,34 +424,28 @@ final class MacroPanel {
 		return geometry().foodTextRight();
 	}
 
-	/** The queue's pager, in the corner of the tally line: the plan is longer than seven rows more often than the grid. */
-	private float queueArrowLeftDp(final boolean down) {
-		return queueRightDp() - (down ? 16f : 34f);
+	private boolean insideQueueArrow(final float xDp, final float yDp, final boolean down) {
+		return insidePager(xDp, yDp, down, true);
 	}
 
-	private boolean insideQueueArrow(final float xDp, final float yDp, final boolean down) {
-		if (!queueOverflows()) {
+	private boolean insideArrow(final float xDp, final float yDp, final boolean down) {
+		return insidePager(xDp, yDp, down, false);
+	}
+
+	/** One pager chip, hit as the rect it is drawn as: a list that cannot be reached is worse than a long list. */
+	private boolean insidePager(final float xDp, final float yDp, final boolean down, final boolean queue) {
+		if (queue ? !queueOverflows() : !gridOverflows()) {
 			return false;
 		}
-		return (xDp >= queueArrowLeftDp(down)) && (xDp <= (queueArrowLeftDp(down) + 16f))
-				&& (yDp >= (queueTallyTopDp() - 2f)) && (yDp <= (queueTallyTopDp() + TALLY + 1f));
+		final MacroLayout.Sheet sheet = geometry();
+		final float left = queue ? sheet.queuePagerLeft(down) : sheet.gridPagerLeft(down);
+		final float bottom = queue ? sheet.queuePagerBottom() : sheet.gridPagerBottom();
+		return (xDp >= left) && (xDp <= (left + MacroLayout.PAGER)) && (yDp >= bottom)
+				&& (yDp <= (bottom + MacroLayout.PAGER));
 	}
 
 	private boolean queueOverflows() {
 		return (this.queueRows != null) && (this.queueRows.size() > queueRowsFit());
-	}
-
-	/** The grid's pager, along the bottom line: up (false) and down (true). */
-	private float arrowLeftDp(final boolean down) {
-		return panelRightDp() - (down ? 20f : 42f);
-	}
-
-	private boolean insideArrow(final float xDp, final float yDp, final boolean down) {
-		if (!gridOverflows()) {
-			return false;
-		}
-		return (xDp >= arrowLeftDp(down)) && (xDp <= (arrowLeftDp(down) + 18f))
-				&& (yDp >= (panelBottomDp() + 1f)) && (yDp <= (panelBottomDp() + INFO - 1f));
 	}
 
 	private boolean gridOverflows() {
@@ -474,6 +474,9 @@ final class MacroPanel {
 			return this.cells;
 		}
 		this.rebuildAtMs = TimeUtils.millis() + REFRESH_MS;
+		if ((this.artBuild == null) || (this.artArmy == null)) {
+			refreshArt(executor);
+		}
 		final List<Cell> built = new ArrayList<>();
 		final List<Cell> queue = new ArrayList<>();
 		final List<Section> rebuilt = new ArrayList<>();
@@ -671,14 +674,15 @@ final class MacroPanel {
 		Gdx.gl.glDisable(GL20.GL_BLEND);
 		batch.begin();
 		final BitmapFont title = titleFont();
-		final BitmapFont caption = captionFont();
-		if ((title == null) || (caption == null)) {
+		final BitmapFont chip = chipFont();
+		if ((title == null) || (chip == null)) {
 			return;
 		}
-		buttonText(batch, title, caption, Sheet.BUILD, count(executor, false), "build");
-		buttonText(batch, title, caption, Sheet.ARMY, count(executor, true), "army");
+		buttonFace(batch, shapes, Sheet.BUILD, title, count(executor, false));
+		buttonFace(batch, shapes, Sheet.ARMY, title, count(executor, true));
 	}
 
+	/** The ring the art sits in: gold, then the panel's own dark 2dp inside, so the art reads as framed. */
 	private void button(final ShapeRenderer shapes, final Sheet which) {
 		final float cx = sx(buttonCentreX());
 		final float cy = sy(buttonCentreY(which));
@@ -689,13 +693,79 @@ final class MacroPanel {
 		shapes.circle(cx, cy, radius - dp(2f), 28);
 	}
 
-	private void buttonText(final SpriteBatch batch, final BitmapFont title, final BitmapFont caption,
-			final Sheet which, final int count, final String label) {
+	/**
+	 * One round button, the design's: the art of what it opens filling the ring, and the number of tickets waiting in
+	 * it as a small badge on the ring's shoulder.
+	 * <p>
+	 * The art is the icon of the first thing on that sheet -- the building at the head of the build list, the first unit
+	 * the halls train -- so the button shows the sheet rather than a word for it. It is drawn as the square inscribed in
+	 * the ring: a circle would need a shader or a stencil to clip a square texture, and the corners of the inscribed
+	 * square touch the ring anyway. With no icon to draw (before the first rebuild, or a race whose icons have not
+	 * loaded) the ring keeps the count alone, which is what the old button was.
+	 */
+	private void buttonFace(final SpriteBatch batch, final ShapeRenderer shapes, final Sheet which,
+			final BitmapFont title, final int count) {
 		final float cx = sx(buttonCentreX());
+		final float cy = sy(buttonCentreY(which));
+		final float radius = dp(BUTTON_RADIUS);
+		final Texture art = buttonArt(which);
+		if (art != null) {
+			final float side = radius * 1.41f;
+			batch.setColor(1f, 1f, 1f, 1f);
+			batch.draw(art, cx - (side / 2f), cy - (side / 2f), side, side);
+		}
+		if (count < 0) {
+			return;
+		}
+		// The badge sits on the ring's upper right, gold on the panel's own dark, as the sketch draws it.
+		final float badgeX = cx + (radius * 0.62f);
+		final float badgeY = cy + (radius * 0.62f);
+		final float badgeRadius = dp(9f);
+		batch.end();
+		shapes.setProjectionMatrix(batch.getProjectionMatrix());
+		shapes.begin(ShapeType.Filled);
+		Gdx.gl.glEnable(GL20.GL_BLEND);
+		shapes.setColor(GOLD);
+		shapes.circle(badgeX, badgeY, badgeRadius, 16);
+		shapes.setColor(PANEL_COLOR);
+		shapes.circle(badgeX, badgeY, badgeRadius - dp(1.5f), 16);
+		shapes.end();
+		Gdx.gl.glDisable(GL20.GL_BLEND);
+		batch.begin();
 		title.setColor(GOLD);
-		centred(batch, title, (count < 0) ? "-" : Integer.toString(count), cx, sy(buttonCentreY(which) + 4f));
-		caption.setColor(SUB);
-		centred(batch, caption, label, cx, sy(buttonCentreY(which) - BUTTON_RADIUS - 2f));
+		centred(batch, title, Integer.toString(count), badgeX, badgeY - (dp(5f)));
+	}
+
+	/** The icon of the first thing on the sheet this button opens: what the button is for, drawn rather than named. */
+	private Texture buttonArt(final Sheet which) {
+		return (which == Sheet.ARMY) ? this.artArmy : this.artBuild;
+	}
+
+	/**
+	 * Fills the two buttons' art from the engine once: the first icon of each sheet, which is the building the build list
+	 * opens on and the first unit the halls train. Cached rather than read per frame -- the executor rebuilds its
+	 * available list on every call -- and kept across closing, so a button never goes blank once it has had art.
+	 */
+	private void refreshArt(final MacroPlanExecutor executor) {
+		if (executor == null) {
+			return;
+		}
+		if (this.artBuild == null) {
+			this.artBuild = firstIcon(executor.available(false));
+		}
+		if (this.artArmy == null) {
+			this.artArmy = firstIcon(executor.available(true));
+		}
+	}
+
+	private Texture firstIcon(final List<War3ID> rawcodes) {
+		for (final War3ID rawcode : rawcodes) {
+			final Texture icon = iconOf(rawcode, MacroTicketKind.BUILD);
+			if (icon != null) {
+				return icon;
+			}
+		}
+		return null;
 	}
 
 	private void drawPanel(final ShapeRenderer shapes) {
@@ -727,8 +797,17 @@ final class MacroPanel {
 		shapes.rect(sx(closeLeftDp()), sy(tabBottomDp()), dp(CHIP_HEIGHT), dp(CHIP_HEIGHT));
 		if (gridOverflows()) {
 			shapes.setColor(CHIP);
-			shapes.rect(sx(arrowLeftDp(false)), sy(panelBottomDp() + 1f), dp(18f), dp(INFO - 2f));
-			shapes.rect(sx(arrowLeftDp(true)), sy(panelBottomDp() + 1f), dp(18f), dp(INFO - 2f));
+			shapes.rect(sx(geometry().gridPagerLeft(false)), sy(geometry().gridPagerBottom()), dp(MacroLayout.PAGER),
+					dp(MacroLayout.PAGER));
+			shapes.rect(sx(geometry().gridPagerLeft(true)), sy(geometry().gridPagerBottom()), dp(MacroLayout.PAGER),
+					dp(MacroLayout.PAGER));
+		}
+		if (queueOverflows()) {
+			shapes.setColor(CHIP);
+			shapes.rect(sx(geometry().queuePagerLeft(false)), sy(geometry().queuePagerBottom()), dp(MacroLayout.PAGER),
+					dp(MacroLayout.PAGER));
+			shapes.rect(sx(geometry().queuePagerLeft(true)), sy(geometry().queuePagerBottom()), dp(MacroLayout.PAGER),
+					dp(MacroLayout.PAGER));
 		}
 	}
 
@@ -846,8 +925,8 @@ final class MacroPanel {
 		draw(batch, caption, "ORDER - WHAT HAPPENS NEXT", sx(bodyLeftDp()), sy(queueRowsTopDp() + LABEL - 3f),
 				dp(MacroLayout.QUEUE_WIDTH));
 		caption.setColor(SUB);
-		draw(batch, caption, tally(), sx(bodyLeftDp()), sy(queueTallyTopDp() + TALLY - 1f),
-				dp(MacroLayout.QUEUE_WIDTH) - (queueOverflows() ? 40f : 0f));
+		draw(batch, caption, tally(), sx(bodyLeftDp()), sy(queueTallyTopDp() + 7f),
+				dp(MacroLayout.QUEUE_WIDTH) - (queueOverflows() ? (MacroLayout.RANGE_WIDTH + 62f) : 0f));
 		for (final Cell row : queue()) {
 			if (!visible(row)) {
 				continue;
@@ -884,15 +963,50 @@ final class MacroPanel {
 		draw(batch, caption, this.info.isEmpty() ? summary(executor) : this.info, sx(panelLeftDp() + 10f),
 				sy(panelBottomDp() + INFO - 3f), dp(panelRightDp() - panelLeftDp() - (gridOverflows() ? 58f : 20f)));
 		if (gridOverflows()) {
-			chip.setColor(SUB);
-			centred(batch, chip, "^", sx(arrowLeftDp(false) + 9f), sy(panelBottomDp() + INFO - 4f));
-			centred(batch, chip, "v", sx(arrowLeftDp(true) + 9f), sy(panelBottomDp() + INFO - 4f));
+			pager(batch, chip, caption, geometry().gridRangeRight(), geometry().gridPagerLeft(false),
+					geometry().gridPagerBottom(), gridRange(shown));
 		}
 		if (queueOverflows()) {
-			chip.setColor(GOLD);
-			centred(batch, chip, "^", sx(queueArrowLeftDp(false) + 8f), sy(queueTallyTopDp() + TALLY - 1f));
-			centred(batch, chip, "v", sx(queueArrowLeftDp(true) + 8f), sy(queueTallyTopDp() + TALLY - 1f));
+			pager(batch, chip, caption, geometry().queueRangeRight(), geometry().queuePagerLeft(false),
+					geometry().queuePagerBottom(), queueRange());
 		}
+	}
+
+	/**
+	 * A pager: "8-19 of 27" against its two chips, each chip a 26dp square with a gold border and the arrow in it. The
+	 * range is the part that tells the player there is more; the chips were 12dp glyphs with no frame, and a list with no
+	 * visible end read as the whole list.
+	 */
+	private void pager(final SpriteBatch batch, final BitmapFont chip, final BitmapFont caption,
+			final float rangeRightDp, final float firstChipLeftDp, final float bottomDp, final String range) {
+		caption.setColor(SUB);
+		rightAligned(batch, caption, range, sx(rangeRightDp), sy(bottomDp + 8f), dp(MacroLayout.RANGE_WIDTH));
+		chip.setColor(GOLD);
+		final float size = MacroLayout.PAGER;
+		final String[] marks = { "^", "v" };
+		for (int i = 0; i < 2; i++) {
+			final float left = firstChipLeftDp + (i * (size + 4f));
+			centred(batch, chip, marks[i], sx(left + (size / 2f)), sy(bottomDp + 18f));
+		}
+	}
+
+	/** "9 of 27": how many of the sheet's icons are on screen, so a block that continues below says so. */
+	private String gridRange(final List<Cell> shown) {
+		int onScreen = 0;
+		for (final Cell cell : shown) {
+			if (visible(cell)) {
+				onScreen++;
+			}
+		}
+		return (onScreen >= shown.size()) ? Integer.toString(shown.size()) : (onScreen + " of " + shown.size());
+	}
+
+	/** "1-7 of 22": the page of the plan on screen, and how long the plan is. */
+	private String queueRange() {
+		final int fit = queueRowsFit();
+		final int first = Math.min(this.queueFirstRow + 1, Math.max(1, this.queueCount));
+		final int last = Math.min(this.queueFirstRow + fit, this.queueCount);
+		return first + "-" + last + " of " + this.queueCount;
 	}
 
 	private void label(final SpriteBatch batch, final BitmapFont font, final String text, final float topDp) {
