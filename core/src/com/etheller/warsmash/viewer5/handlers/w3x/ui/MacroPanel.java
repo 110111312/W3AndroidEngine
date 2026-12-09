@@ -1,6 +1,7 @@
 package com.etheller.warsmash.viewer5.handlers.w3x.ui;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import com.badlogic.gdx.Gdx;
@@ -30,21 +31,30 @@ import com.etheller.warsmash.viewer5.handlers.w3x.simulation.players.CPlayer;
 /**
  * The macro panel: two small round buttons above the skill arc, and the sheet each one opens.
  * <p>
- * The sheet is nearly the whole screen, because the point of it is to see the plan at once -- every icon at once and
- * almost every ticket at once, no paging, no scrolling -- and because the player opens it to do one small thing and
- * closes it again. The price is that it covers the world and the tray while it is open; the resource bar stays readable
- * at the top, since a plan is about gold.
+ * The sheet is nearly the whole screen, because the point of it is to see the plan at once, and because the player opens
+ * it to do one small thing and closes it again. The price is that it covers the world and the tray while it is open; the
+ * resource bar stays readable at the top, since a plan is about food and gold.
  * <p>
- * The settled sketch is {@code docs/mockups/macro-panel.html}, adapted for touch rather than copied: the grid is icons
- * only (a name is what a tap tells you, in the line along the bottom), a ticket carries its number and its minus
- * <em>inside</em> its own icon, and a ticket's state is the colour of the frame around it -- gold for ready, dim gold
- * while it waits for gold, amber while its order is out, red when the game says it cannot be done.
+ * The settled design is {@code docs/mockups/macro-redesign.html}, variant A, drawn over a real mission screenshot. Its
+ * body is two columns: the plan down the left as one queue -- number, icon, name, and what the ticket is waiting for --
+ * and the icons of the open tab to its right, buildings and researches under their own headings, or one flat list of
+ * what the halls train. The queue is the same on both tabs, because a tab is a place to add, not a second plan, and a
+ * ticket keeps the number it has whichever sheet is open. {@link MacroLayout.Sheet} holds every number of that layout in
+ * dp, so the drawing, the hit test and the test that holds the sheet against the sketch all read one set of numbers,
+ * and the same set is written out as a picture by {@code MacroSheetTest}.
+ * <p>
+ * Four deliberate departures from the sketch, each for a reason the sketch could not have: the queue pages with two
+ * arrows instead of scrolling, because on a touch screen a scroll has to swallow drags and drags belong to the stick and
+ * to aiming; a locked icon still adds its ticket, as issue #28 settled, because planning a locked building and watching
+ * it wait for its requirement is the point of a plan; the footer's gold-and-lumber total is not drawn yet, because a
+ * ticket's price is the ability's at the moment it is bought and a total recomputed here could disagree with the gold
+ * actually charged; and the sketch's upgrade-level chips are missing for the same reason.
  * <p>
  * The panel decides nothing. Everything it shows comes from {@link MacroPlanExecutor}, and every edit goes through its
  * own add/sooner/later/remove, which is the seam a future multiplayer command would call. The numbers are dp measured
  * from the screen's bottom-left corner, and every one of them goes through {@link #sx} or {@link #sy} -- the interface's
  * x 0 is not the screen's left edge, so a panel that drew in one space and hit-tested in another would answer taps a
- * hand's width away from where it painted. The grid's arithmetic lives in {@link MacroLayout}, which is tested.
+ * hand's width away from where it painted.
  */
 final class MacroPanel {
 	/** Which sheet is open. Only one at a time: the two are two views of one numbering, not two places to be. */
@@ -59,23 +69,34 @@ final class MacroPanel {
 	private static final float BUTTON_INSET = 14f;
 	private static final float ARMY_CENTRE = MacroLayout.buttonCentreDp(0, HeroTray.clusterTopDp(), BUTTON_RADIUS);
 	private static final float BUILD_CENTRE = MacroLayout.buttonCentreDp(1, HeroTray.clusterTopDp(), BUTTON_RADIUS);
-	// The sheet: the whole screen bar a margin, and the resource bar left visible along the top.
-	private static final float INSET = 6f;
-	private static final float TOP_RESERVE = 26f;
-	private static final float HEADER = 26f;
-	private static final float LABEL = 14f;
-	private static final float SECTION_GAP = 6f;
-	private static final float INFO = 16f;
-	private static final float TAB_WIDTH = 66f;
-	private static final float CHIP_HEIGHT = 18f;
-	/** A ticket's minus is its own target in the top-right corner of the cell, and is hit a little generously. */
-	private static final float MINUS = 19f;
+	// The sheet's geometry is the sketch's, and it lives in one place: MacroLayout.Sheet. These names are aliases,
+	// not copies, so the drawing, the hit test, and the test that holds the sheet against the sketch all read the
+	// same numbers.
+	private static final float LABEL = MacroLayout.Sheet.LABEL;
+	private static final float TALLY = MacroLayout.Sheet.TALLY;
+	private static final float SECTION_GAP = MacroLayout.Sheet.SECTION_GAP;
+	private static final float INFO = MacroLayout.Sheet.INFO;
+	private static final float TAB_WIDTH = MacroLayout.Sheet.TAB_WIDTH;
+	private static final float CHIP_HEIGHT = MacroLayout.Sheet.CHIP_HEIGHT;
+	private static final float CHIP_TEXT = MacroLayout.Sheet.CHIP_TEXT;
+	private static final float HEADER_GAP = MacroLayout.Sheet.HEADER_GAP;
+	private static final float PAUSE_CHIP = MacroLayout.Sheet.PAUSE_CHIP;
+	private static final float FOOD_BAR = MacroLayout.Sheet.FOOD_BAR;
+	private static final float FOOD_BAR_HEIGHT = MacroLayout.Sheet.FOOD_BAR_HEIGHT;
+	private static final float FOOD_TEXT = MacroLayout.Sheet.FOOD_TEXT;
+	private static final float ROW_ICON = MacroLayout.Sheet.ROW_ICON;
+	private static final float ROW_NUMBER = MacroLayout.Sheet.ROW_NUMBER;
+	private static final float ROW_TEXT = MacroLayout.Sheet.ROW_TEXT;
+	private static final float ROW_REMOVE = MacroLayout.Sheet.ROW_REMOVE;
+	private static final float ROW_EDGE = MacroLayout.Sheet.ROW_EDGE;
 	/** How often the grid is rebuilt from the engine: the icon states are the ability gate's, not a frame's. */
 	private static final long REFRESH_MS = 400L;
 
 	private static final Color PANEL_COLOR = new Color(0.075f, 0.058f, 0.030f, 0.96f);
 	private static final Color HEADER_COLOR = new Color(0.125f, 0.100f, 0.058f, 0.98f);
 	private static final Color CELL_COLOR = new Color(0.105f, 0.082f, 0.040f, 1f);
+	/** A queue row's strip: darker than a cell, because the row's colour is the 2dp edge down its left, not its frame. */
+	private static final Color ROW_COLOR = new Color(0.106f, 0.082f, 0.051f, 1f);
 	private static final Color GOLD = new Color(0.784f, 0.647f, 0.322f, 1f);
 	private static final Color GOLD_DIM = new Color(0.54f, 0.443f, 0.212f, 1f);
 	private static final Color AMBER = new Color(0.66f, 0.46f, 0.16f, 1f);
@@ -90,7 +111,6 @@ final class MacroPanel {
 	private final MeleeUI ui;
 	private final GlyphLayout layout = new GlyphLayout();
 	private Sheet sheet = Sheet.NONE;
-	private float scrollDp;
 	private float unit;
 	private float left;
 	private float right;
@@ -100,14 +120,19 @@ final class MacroPanel {
 
 	/** The cells as last built, so that a tap hits what the frame drew. Rebuilt on a beat, not on every frame. */
 	private List<Cell> cells;
+	/** The queue's rows, and the blocks the grid drew, built with the cells and for the same beat. */
+	private List<Cell> queueRows;
+	private List<Section> sections;
 	private long rebuildAtMs;
-	/** Where the two lists start this beat, for the labels that sit above them. */
-	private float availableTopDp;
-	private float orderTopDp;
-	private float contentDp;
-	/** The supply line's words, rebuilt with the grid rather than every frame: asking what it would build walks the base. */
-	private String supplyText = "";
-	private int ticketCells;
+	/** How far the grid is scrolled, and which row the queue starts on: two areas, two pagers. */
+	private float scrollDp;
+	private int queueFirstRow;
+	private float gridContentDp;
+	/** The whole plan, not the page of it on screen: the tally and the summary speak for all of it. */
+	private int queueCount;
+	private final int[] queueCounts = new int[3];
+	private String foodText = "";
+	private float foodFraction;
 	/** What the last tap was about, in words, under the grid: the name a cell does not print. */
 	private String info = "";
 
@@ -118,35 +143,85 @@ final class MacroPanel {
 	private BitmapFont chipFont;
 	private int chipPx;
 
-	/** One icon in a sheet: where it is, what it is, and what a tap on it does. */
+	/**
+	 * One thing the sheet draws that a finger can hit: a ticket's row in the queue, or an icon in the grid. The two
+	 * share a shape because they share a hit test -- a rectangle, what it is, and what a tap on it does -- and keeping
+	 * them one type is what stops the drawn and the tappable from drifting apart.
+	 */
 	private static final class Cell {
 		float leftDp;
 		float bottomDp;
+		float widthDp;
+		float heightDp;
 		War3ID rawcode;
+		/** A queue row rather than a grid icon: rows carry a name and a state, and the grid carries an owned count. */
+		boolean row;
+		/** The plan index a tap edits, which is not the number the row prints: people count from one. */
+		int index = -1;
 		int number = -1;
+		MacroTicketKind kind = MacroTicketKind.BUILD;
 		int owned;
+		String name = "";
 		boolean locked;
 		boolean ready;
 		boolean waiting;
 		boolean pending;
 		boolean stuck;
-		/** The state in words, for the line along the bottom: the grid itself only has colour for height's sake. */
+		/** A ticket's state, or a locked icon's reason, in the words the row has room for. */
 		String status = "";
 
 		float rightDp() {
-			return this.leftDp + MacroLayout.CELL;
+			return this.leftDp + this.widthDp;
 		}
 
 		float topDp() {
-			return this.bottomDp + MacroLayout.CELL;
+			return this.bottomDp + this.heightDp;
+		}
+
+		float iconLeftDp() {
+			return this.leftDp + ROW_NUMBER + 4f;
+		}
+
+		float textLeftDp() {
+			return iconLeftDp() + ROW_ICON + ROW_TEXT;
+		}
+
+		float removeLeftDp() {
+			return rightDp() - ROW_REMOVE;
+		}
+
+		float numberRightDp() {
+			return this.leftDp + ROW_NUMBER;
 		}
 
 		boolean inside(final float xDp, final float yDp) {
 			return (xDp >= this.leftDp) && (xDp <= rightDp()) && (yDp >= this.bottomDp) && (yDp <= topDp());
 		}
 
-		boolean onMinus(final float xDp, final float yDp) {
-			return ((xDp >= (rightDp() - MINUS)) && (yDp >= (topDp() - MINUS))) && inside(xDp, yDp);
+		/** The x at a row's right end, hit generously: it removes a ticket, and a near miss would move it instead. */
+		boolean onRemove(final float xDp, final float yDp) {
+			return inside(xDp, yDp) && (xDp >= removeLeftDp());
+		}
+	}
+
+	/** A labelled block of icons on the right of the sheet: buildings, researches, or a race's units. */
+	private static final class Block {
+		final String label;
+		final List<War3ID> rawcodes;
+
+		Block(final String label, final List<War3ID> rawcodes) {
+			this.label = label;
+			this.rawcodes = rawcodes;
+		}
+	}
+
+	/** Where a block's label was drawn this beat, so the label and the icons under it cannot come apart. */
+	private static final class Section {
+		final String label;
+		float labelTopDp;
+
+		Section(final String label) {
+			this.label = label;
 		}
 	}
 
@@ -203,45 +278,80 @@ final class MacroPanel {
 		return this.ui.uiViewport.getWorldHeight() / this.unit;
 	}
 
+	private MacroLayout.Sheet geometry() {
+		return MacroLayout.Sheet.of(screenWidthDp(), screenHeightDp());
+	}
+
 	private float panelLeftDp() {
-		return INSET;
+		return geometry().panelLeft();
 	}
 
 	private float panelRightDp() {
-		return screenWidthDp() - INSET;
+		return geometry().panelRight();
 	}
 
 	private float panelBottomDp() {
-		return INSET;
+		return geometry().panelBottom();
 	}
 
 	private float panelTopDp() {
-		return screenHeightDp() - TOP_RESERVE;
+		return geometry().panelTop();
 	}
 
 	private float headerBottomDp() {
-		return panelTopDp() - HEADER;
+		return geometry().headerBottom();
 	}
 
-	/** The band the grid is drawn in: under the header, above the line of words. */
 	private float bodyTopDp() {
-		return headerBottomDp() - 2f;
+		return geometry().bodyTop();
 	}
 
 	private float bodyBottomDp() {
-		return panelBottomDp() + INFO;
+		return geometry().bodyBottom();
+	}
+
+	private float bodyLeftDp() {
+		return geometry().bodyLeft();
+	}
+
+	private float bodyRightDp() {
+		return geometry().bodyRight();
+	}
+
+	private float queueRightDp() {
+		return geometry().queueRight();
+	}
+
+	private float gridLeftDp() {
+		return geometry().gridLeft();
+	}
+
+	private float gridWidthDp() {
+		return geometry().gridWidth();
 	}
 
 	private float bodyHeightDp() {
 		return bodyTopDp() - bodyBottomDp();
 	}
 
-	private float gridLeftDp() {
-		return panelLeftDp() + MacroLayout.MARGIN;
+	private int columns() {
+		return geometry().columns();
 	}
 
-	private int columns() {
-		return MacroLayout.columns(panelRightDp() - panelLeftDp());
+	private float queueRowsTopDp() {
+		return geometry().rowsTop();
+	}
+
+	private float queueTallyTopDp() {
+		return geometry().tallyTop();
+	}
+
+	private float queueRowsBottomDp() {
+		return geometry().rowsBottom();
+	}
+
+	private int queueRowsFit() {
+		return geometry().rowsFit();
 	}
 
 	// The two round buttons, laid out from the screen's right edge, above the arc.
@@ -264,21 +374,26 @@ final class MacroPanel {
 				&& (yDp <= panelTopDp());
 	}
 
+	// The header, left to right: two tabs, then the supply line right-aligned, then the way out.
 	private float tabLeftDp(final Sheet which) {
-		return panelLeftDp() + INSET + ((which == Sheet.BUILD) ? 0f : TAB_WIDTH);
+		return (which == Sheet.BUILD) ? geometry().tabLeftBuild() : geometry().tabLeftUnits();
 	}
 
 	private float tabBottomDp() {
-		return panelTopDp() - HEADER + 4f;
+		return geometry().tabBottom();
+	}
+
+	private float tabHeightDp() {
+		return CHIP_HEIGHT;
 	}
 
 	private boolean insideTab(final float xDp, final float yDp, final Sheet which) {
-		return (xDp >= tabLeftDp(which)) && (xDp <= (tabLeftDp(which) + TAB_WIDTH - 2f))
-				&& (yDp >= tabBottomDp()) && (yDp <= (tabBottomDp() + CHIP_HEIGHT));
+		return (xDp >= tabLeftDp(which)) && (xDp <= (tabLeftDp(which) + TAB_WIDTH)) && (yDp >= tabBottomDp())
+				&& (yDp <= (tabBottomDp() + tabHeightDp()));
 	}
 
 	private float closeLeftDp() {
-		return panelRightDp() - INSET - CHIP_HEIGHT;
+		return geometry().closeLeft();
 	}
 
 	private boolean insideClose(final float xDp, final float yDp) {
@@ -287,89 +402,145 @@ final class MacroPanel {
 	}
 
 	private float pauseLeftDp() {
-		return closeLeftDp() - 8f - 44f;
+		return geometry().pauseLeft();
 	}
 
 	private boolean insidePause(final float xDp, final float yDp) {
-		return (this.sheet == Sheet.BUILD) && (xDp >= pauseLeftDp()) && (xDp <= (pauseLeftDp() + 44f))
-				&& (yDp >= tabBottomDp()) && (yDp <= (tabBottomDp() + CHIP_HEIGHT));
+		return (xDp >= pauseLeftDp()) && (xDp <= (pauseLeftDp() + PAUSE_CHIP)) && (yDp >= tabBottomDp())
+				&& (yDp <= (tabBottomDp() + CHIP_HEIGHT));
 	}
 
-	/** The pager, drawn only when the plan is too tall for the screen: up (false) and down (true). */
+	private float foodBarLeftDp() {
+		return geometry().barLeft();
+	}
+
+	private float foodTextRightDp() {
+		return geometry().foodTextRight();
+	}
+
+	/** The queue's pager, in the corner of the tally line: the plan is longer than seven rows more often than the grid. */
+	private float queueArrowLeftDp(final boolean down) {
+		return queueRightDp() - (down ? 16f : 34f);
+	}
+
+	private boolean insideQueueArrow(final float xDp, final float yDp, final boolean down) {
+		if (!queueOverflows()) {
+			return false;
+		}
+		return (xDp >= queueArrowLeftDp(down)) && (xDp <= (queueArrowLeftDp(down) + 16f))
+				&& (yDp >= (queueTallyTopDp() - 2f)) && (yDp <= (queueTallyTopDp() + TALLY + 1f));
+	}
+
+	private boolean queueOverflows() {
+		return (this.queueRows != null) && (this.queueRows.size() > queueRowsFit());
+	}
+
+	/** The grid's pager, along the bottom line: up (false) and down (true). */
 	private float arrowLeftDp(final boolean down) {
-		return panelRightDp() - INSET - (down ? 20f : 42f);
+		return panelRightDp() - (down ? 20f : 42f);
 	}
 
 	private boolean insideArrow(final float xDp, final float yDp, final boolean down) {
-		if (!overflows()) {
+		if (!gridOverflows()) {
 			return false;
 		}
 		return (xDp >= arrowLeftDp(down)) && (xDp <= (arrowLeftDp(down) + 18f))
 				&& (yDp >= (panelBottomDp() + 1f)) && (yDp <= (panelBottomDp() + INFO - 1f));
 	}
 
-	private boolean overflows() {
-		return this.contentDp > bodyHeightDp();
+	private boolean gridOverflows() {
+		return this.gridContentDp > bodyHeightDp();
 	}
-
 	// ------------------------------------------------------------------ the cells
 
 	/**
-	 * The sheet's cells as they are drawn: the available grid, and then the order grid. The order grid is filtered, not
-	 * renumbered -- a TRAIN ticket keeps the number it has in the shared plan, so the build sheet's 3 and the army
-	 * sheet's 3 are the same 3.
+	 * Everything the sheet shows this beat: the queue down the left, and the icons of the open tab to its right.
+	 * <p>
+	 * The queue is one list on both tabs. A tab is a place to add, not a second plan, so a ticket keeps the number it
+	 * has whichever sheet is open -- the build sheet's 3 and the units sheet's 3 are the same 3, and one tap moves it
+	 * for both.
 	 */
+	/** The queue as drawn this beat: never null, so drawing before the first rebuild is an empty column, not a crash. */
+	private List<Cell> queue() {
+		return (this.queueRows == null) ? Collections.<Cell>emptyList() : this.queueRows;
+	}
+
+	private List<Section> sections() {
+		return (this.sections == null) ? Collections.<Section>emptyList() : this.sections;
+	}
+
 	private List<Cell> cells(final MacroPlanExecutor executor) {
 		if ((this.cells != null) && (TimeUtils.millis() < this.rebuildAtMs)) {
 			return this.cells;
 		}
 		this.rebuildAtMs = TimeUtils.millis() + REFRESH_MS;
 		final List<Cell> built = new ArrayList<>();
-		this.availableTopDp = -1f;
-		this.orderTopDp = -1f;
-		this.contentDp = 0f;
+		final List<Cell> queue = new ArrayList<>();
+		final List<Section> rebuilt = new ArrayList<>();
+		this.gridContentDp = 0f;
+		this.foodText = "";
+		this.foodFraction = 0f;
+		this.sections = rebuilt;
+		this.queueRows = queue;
 		if ((executor == null) || (this.sheet == Sheet.NONE)) {
-			this.ticketCells = 0;
-			this.supplyText = "";
+			this.queueCount = 0;
+			this.queueCounts[0] = 0;
+			this.queueCounts[1] = 0;
+			this.queueCounts[2] = 0;
 			this.cells = built;
 			return built;
 		}
-		final boolean army = (this.sheet == Sheet.ARMY);
-		final int columns = columns();
-		float y = bodyTopDp() + this.scrollDp;
-		final List<War3ID> available = executor.available(army);
-		final List<TicketState> tickets = tickets(executor, army);
-		this.availableTopDp = y;
-		y -= LABEL;
-		addAvailable(built, available, y, columns, executor);
-		final int availableRows = ((available.size() + columns) - 1) / columns;
-		y -= MacroLayout.rowsHeightDp(availableRows) + SECTION_GAP;
-		this.orderTopDp = y;
-		y -= LABEL;
-		addTickets(built, tickets, y, columns);
-		this.ticketCells = tickets.size();
-		if (!army) {
-			this.supplyText = supplyReport(executor);
+		final List<TicketState> states = tickets(executor);
+		this.countPlan(states);
+		final int fit = queueRowsFit();
+		this.queueFirstRow = MacroLayout.clampFirstRow(this.queueFirstRow, states.size(), fit);
+		final int last = Math.min(states.size(), this.queueFirstRow + fit);
+		for (int i = this.queueFirstRow; i < last; i++) {
+			queue.add(queueRow(states.get(i), i - this.queueFirstRow));
 		}
-		final int ticketRows = ((tickets.size() + columns) - 1) / columns;
-		this.contentDp = (2f * LABEL) + SECTION_GAP + MacroLayout.rowsHeightDp(availableRows)
-				+ MacroLayout.rowsHeightDp(ticketRows);
+		float y = bodyTopDp() + this.scrollDp;
+		final int columns = columns();
+		for (final Block block : blocks(executor)) {
+			final Section section = new Section(block.label);
+			section.labelTopDp = y;
+			rebuilt.add(section);
+			y -= LABEL;
+			final int rows = ((block.rawcodes.size() + columns) - 1) / columns;
+			addAvailable(built, block.rawcodes, y, columns, executor);
+			y -= MacroLayout.rowsHeightDp(rows) + SECTION_GAP;
+		}
+		this.gridContentDp = bodyTopDp() - y;
+		supplyReport(executor);
 		this.cells = built;
 		return built;
 	}
 
-	/** The tickets of one sheet, in number order, with the ones the panel added since the last pass already in place. */
-	private List<TicketState> tickets(final MacroPlanExecutor executor, final boolean army) {
-		final List<TicketState> tickets = new ArrayList<>();
-		for (final TicketState state : executor.getStates()) {
-			if ((state.getTicket().getKind() == MacroTicketKind.TRAIN) == army) {
-				tickets.add(state);
+	/** What the whole plan is made of: tickets, and how many of them are ready, waiting, or stuck. */
+	private void countPlan(final List<TicketState> states) {
+		this.queueCount = states.size();
+		this.queueCounts[0] = 0;
+		this.queueCounts[1] = 0;
+		this.queueCounts[2] = 0;
+		for (final TicketState state : states) {
+			if (state.isStuck()) {
+				this.queueCounts[2]++;
+			}
+			else if (state.isReady()) {
+				this.queueCounts[0]++;
+			}
+			else {
+				this.queueCounts[1]++;
 			}
 		}
+	}
+
+	/** The tickets of the plan in the order the executor buys them, with the ones added since the last pass in place. */
+	private List<TicketState> tickets(final MacroPlanExecutor executor) {
+		final List<TicketState> tickets = new ArrayList<>();
+		for (final TicketState state : executor.getStates()) {
+			tickets.add(state);
+		}
 		for (final MacroTicket ticket : executor.getPlan().getTickets()) {
-			if ((ticket.getKind() == MacroTicketKind.TRAIN) != army) {
-				continue;
-			}
 			boolean known = false;
 			for (final TicketState state : tickets) {
 				if (state.getTicket() == ticket) {
@@ -386,6 +557,51 @@ final class MacroPanel {
 		return tickets;
 	}
 
+	/**
+	 * The blocks of icons the open tab offers: a base's sheet is buildings and researches, a hall's is one flat list of
+	 * what it trains -- no grouping on the units sheet, because a train list is already one kind of thing.
+	 */
+	private List<Block> blocks(final MacroPlanExecutor executor) {
+		final List<Block> blocks = new ArrayList<>();
+		final List<War3ID> available = executor.available(this.sheet == Sheet.ARMY);
+		if (this.sheet == Sheet.ARMY) {
+			blocks.add(new Block("UNITS - WHAT YOUR HALLS TRAIN", available));
+			return blocks;
+		}
+		final List<War3ID> buildings = new ArrayList<>();
+		final List<War3ID> research = new ArrayList<>();
+		for (final War3ID rawcode : available) {
+			// A research's button is an upgrade button and has no unit at all; anything else the build list offers is a
+			// structure, which is why this asks the upgrade data first.
+			(isResearch(rawcode) ? research : buildings).add(rawcode);
+		}
+		blocks.add(new Block("BUILDINGS - WHAT YOU CAN PUT DOWN", buildings));
+		blocks.add(new Block("UPGRADES - RESEARCH AND TIERS", research));
+		return blocks;
+	}
+
+	/** One ticket's row: the number, the name, what it is waiting for, and the way to take it out. */
+	private Cell queueRow(final TicketState state, final int slot) {
+		final Cell row = new Cell();
+		row.row = true;
+		row.rawcode = state.getTicket().getRawcode();
+		row.kind = state.getTicket().getKind();
+		row.index = state.getNumber();
+		// People count from one; the plan counts from zero. The row prints the first and edits with the second.
+		row.number = row.index + 1;
+		row.name = nameOf(row.rawcode, row.kind);
+		row.stuck = state.isStuck();
+		row.pending = state.isPending();
+		row.ready = state.isReady();
+		row.waiting = !state.isStuck() && !state.isPending() && !state.isAffordable();
+		row.status = MacroStatusLine.of(state, this::nameOf);
+		row.leftDp = bodyLeftDp();
+		row.widthDp = MacroLayout.QUEUE_WIDTH;
+		row.heightDp = MacroLayout.ROW;
+		row.bottomDp = queueRowsTopDp() - MacroLayout.queueRowTopDp(slot) - MacroLayout.ROW;
+		return row;
+	}
+
 	private void addAvailable(final List<Cell> into, final List<War3ID> rawcodes, final float firstRowTopDp,
 			final int columns, final MacroPlanExecutor executor) {
 		for (int i = 0; i < rawcodes.size(); i++) {
@@ -396,40 +612,23 @@ final class MacroPanel {
 			final Stuck locked = executor.lockOf(rawcode);
 			cell.locked = locked != null;
 			cell.status = (locked == null) ? "" : MacroStatusLine.of(locked, this::nameOf);
-			place(cell, i, firstRowTopDp, columns);
+			cell.widthDp = MacroLayout.CELL;
+			cell.heightDp = MacroLayout.CELL;
+			final int column = i % columns;
+			final int row = i / columns;
+			cell.leftDp = gridLeftDp() + (column * (MacroLayout.CELL + MacroLayout.GAP));
+			cell.bottomDp = firstRowTopDp - MacroLayout.rowTopDp(row) - MacroLayout.CELL;
 			into.add(cell);
 		}
-	}
-
-	private void addTickets(final List<Cell> into, final List<TicketState> tickets, final float firstRowTopDp,
-			final int columns) {
-		for (int i = 0; i < tickets.size(); i++) {
-			final TicketState state = tickets.get(i);
-			final Cell cell = new Cell();
-			cell.rawcode = state.getTicket().getRawcode();
-			cell.number = state.getNumber();
-			cell.locked = state.isStuck();
-			cell.stuck = state.isStuck();
-			cell.pending = state.isPending();
-			cell.waiting = !state.isStuck() && !state.isPending() && !state.isAffordable();
-			cell.ready = state.isReady();
-			cell.status = MacroStatusLine.of(state, this::nameOf);
-			place(cell, i, firstRowTopDp, columns);
-			into.add(cell);
-		}
-	}
-
-	private void place(final Cell cell, final int index, final float firstRowTopDp, final int columns) {
-		final int column = index % columns;
-		final int row = index / columns;
-		cell.leftDp = gridLeftDp() + (column * (MacroLayout.CELL + MacroLayout.GAP));
-		cell.bottomDp = firstRowTopDp - MacroLayout.rowTopDp(row) - MacroLayout.CELL;
 	}
 
 	private boolean visible(final Cell cell) {
-		return (cell.bottomDp >= bodyBottomDp()) && (cell.topDp() <= bodyTopDp());
+		if (cell.row) {
+			return (cell.bottomDp >= (queueRowsBottomDp() - 0.01f)) && (cell.topDp() <= (queueRowsTopDp() + 0.01f));
+		}
+		return (cell.bottomDp >= bodyBottomDp()) && (cell.topDp() <= bodyTopDp()) && (cell.leftDp >= gridLeftDp())
+				&& (cell.rightDp() <= (bodyRightDp() + 0.01f));
 	}
-
 	// ------------------------------------------------------------------ drawing
 
 	void render(final SpriteBatch batch, final ShapeRenderer shapes, final MacroPlanExecutor executor) {
@@ -441,22 +640,22 @@ final class MacroPanel {
 			drawFoodBadge(batch, shapes);
 			return;
 		}
-		final List<Cell> shown = cells(executor);
+		final List<Cell> cells = cells(executor);
 		batch.end();
 		shapes.setProjectionMatrix(batch.getProjectionMatrix());
 		Gdx.gl.glEnable(GL20.GL_BLEND);
 		shapes.begin(ShapeType.Filled);
 		drawPanel(shapes);
-		drawFrames(shapes, shown);
+		drawFrames(shapes, cells);
 		shapes.end();
 		batch.begin();
-		drawIcons(batch, shown);
+		drawIcons(batch, cells);
 		batch.end();
 		shapes.begin(ShapeType.Filled);
-		drawChips(shapes, shown);
+		drawChips(shapes, cells);
 		shapes.end();
 		batch.begin();
-		drawText(batch, shown, executor);
+		drawText(batch, cells, executor);
 		Gdx.gl.glDisable(GL20.GL_BLEND);
 		drawFoodBadge(batch, shapes);
 	}
@@ -507,21 +706,26 @@ final class MacroPanel {
 		shapes.setColor(GOLD);
 		shapes.rect(leftEdge, bottomEdge, rightEdge - leftEdge, top - bottomEdge);
 		shapes.setColor(PANEL_COLOR);
-		shapes.rect(leftEdge + dp(2f), bottomEdge + dp(2f), (rightEdge - leftEdge) - dp(4f),
-				(top - bottomEdge) - dp(4f));
+		shapes.rect(leftEdge + dp(1f), bottomEdge + dp(1f), (rightEdge - leftEdge) - dp(2f),
+				(top - bottomEdge) - dp(2f));
 		shapes.setColor(HEADER_COLOR);
-		shapes.rect(leftEdge + dp(2f), sy(headerBottomDp()), (rightEdge - leftEdge) - dp(4f),
-				sy(panelTopDp()) - sy(headerBottomDp()));
+		shapes.rect(leftEdge + dp(1f), sy(headerBottomDp()), (rightEdge - leftEdge) - dp(2f),
+				sy(panelTopDp()) - sy(headerBottomDp()) - dp(1f));
 		// The two tabs, the active one filled: this is the only way to change sheets once open.
 		tab(shapes, Sheet.BUILD);
 		tab(shapes, Sheet.ARMY);
-		if (this.sheet == Sheet.BUILD) {
-			shapes.setColor(insidePaused() ? AMBER : CELL_COLOR);
-			shapes.rect(sx(pauseLeftDp()), sy(tabBottomDp()), dp(44f), dp(CHIP_HEIGHT));
-		}
+		// The supply line: a bar that fills with food, and the chip that stops the base buying headroom.
+		shapes.setColor(CELL_COLOR);
+		shapes.rect(sx(foodBarLeftDp()), sy(geometry().barTop()),
+				dp(FOOD_BAR), dp(FOOD_BAR_HEIGHT));
+		shapes.setColor(GOLD_DIM);
+		shapes.rect(sx(foodBarLeftDp()), sy(geometry().barTop()),
+				dp(FOOD_BAR * this.foodFraction), dp(FOOD_BAR_HEIGHT));
+		shapes.setColor(insidePaused() ? AMBER : CELL_COLOR);
+		shapes.rect(sx(pauseLeftDp()), sy(tabBottomDp()), dp(PAUSE_CHIP), dp(CHIP_HEIGHT));
 		shapes.setColor(CELL_COLOR);
 		shapes.rect(sx(closeLeftDp()), sy(tabBottomDp()), dp(CHIP_HEIGHT), dp(CHIP_HEIGHT));
-		if (overflows()) {
+		if (gridOverflows()) {
 			shapes.setColor(CHIP);
 			shapes.rect(sx(arrowLeftDp(false)), sy(panelBottomDp() + 1f), dp(18f), dp(INFO - 2f));
 			shapes.rect(sx(arrowLeftDp(true)), sy(panelBottomDp() + 1f), dp(18f), dp(INFO - 2f));
@@ -533,75 +737,86 @@ final class MacroPanel {
 			return;
 		}
 		shapes.setColor(GOLD_DIM);
-		shapes.rect(sx(tabLeftDp(which)), sy(tabBottomDp()), dp(TAB_WIDTH - 2f), dp(CHIP_HEIGHT));
+		shapes.rect(sx(tabLeftDp(which)), sy(tabBottomDp()), dp(TAB_WIDTH), dp(tabHeightDp()));
 	}
 
-	/** Every cell's frame: the state of a ticket is the colour around its icon. */
+	/** Every cell's frame, and the strip a queue row sits on: the state of a ticket is the colour down its left edge. */
 	private void drawFrames(final ShapeRenderer shapes, final List<Cell> shown) {
+		for (final Cell row : queue()) {
+			if (!visible(row)) {
+				continue;
+			}
+			shapes.setColor(ROW_COLOR);
+			shapes.rect(sx(row.leftDp), sy(row.bottomDp), dp(row.widthDp), dp(row.heightDp));
+			shapes.setColor(frameColor(row));
+			shapes.rect(sx(row.leftDp), sy(row.bottomDp), dp(ROW_EDGE), dp(row.heightDp));
+		}
 		for (final Cell cell : shown) {
 			if (!visible(cell)) {
 				continue;
 			}
 			shapes.setColor(frameColor(cell));
-			shapes.rect(sx(cell.leftDp), sy(cell.bottomDp), dp(MacroLayout.CELL), dp(MacroLayout.CELL));
+			shapes.rect(sx(cell.leftDp), sy(cell.bottomDp), dp(cell.widthDp), dp(cell.heightDp));
+			shapes.setColor(CELL_COLOR);
+			shapes.rect(sx(cell.leftDp) + dp(1f), sy(cell.bottomDp) + dp(1f), dp(cell.widthDp) - dp(2f),
+					dp(cell.heightDp) - dp(2f));
 		}
 	}
 
 	private Color frameColor(final Cell cell) {
-		if (cell.number < 0) {
-			return CELL_COLOR;
-		}
 		if (cell.stuck) {
 			return DANGER;
 		}
 		if (cell.pending) {
 			return AMBER;
 		}
-		return cell.ready ? GOLD : GOLD_DIM;
+		if (cell.ready) {
+			return GOLD;
+		}
+		if (cell.waiting) {
+			return GOLD_DIM;
+		}
+		return CELL_COLOR;
 	}
 
 	private void drawIcons(final SpriteBatch batch, final List<Cell> shown) {
 		batch.setColor(Color.WHITE);
+		for (final Cell row : queue()) {
+			if (!visible(row)) {
+				continue;
+			}
+			final Texture icon = iconOf(row.rawcode, row.kind);
+			if (icon == null) {
+				continue;
+			}
+			batch.setColor(row.locked ? LOCKED_TINT : Color.WHITE);
+			batch.draw(icon, sx(row.iconLeftDp()), sy(row.bottomDp + ((row.heightDp - ROW_ICON) / 2f)),
+					dp(ROW_ICON), dp(ROW_ICON));
+		}
 		for (final Cell cell : shown) {
 			if (!visible(cell)) {
 				continue;
 			}
-			final Texture icon = iconOf(cell.rawcode, kindOf(cell));
+			final Texture icon = iconOf(cell.rawcode, MacroTicketKind.BUILD);
 			if (icon == null) {
 				continue;
 			}
-			final float size = dp(MacroLayout.ICON);
-			final float inset = dp((MacroLayout.CELL - MacroLayout.ICON) / 2f);
 			batch.setColor(cell.locked ? LOCKED_TINT : Color.WHITE);
-			batch.draw(icon, sx(cell.leftDp) + inset, sy(cell.bottomDp) + inset, size, size);
+			batch.draw(icon, sx(cell.leftDp) + dp(1f), sy(cell.bottomDp) + dp(1f), dp(cell.widthDp) - dp(2f),
+					dp(cell.heightDp) - dp(2f));
 		}
 		batch.setColor(Color.WHITE);
 	}
 
-	/** The number, the minus and the owned count, all inside the cell: what the sketch puts outside it costs a row. */
+	/** The owned count in an icon's corner: what you have, which the queue's rows do not need to say again. */
 	private void drawChips(final ShapeRenderer shapes, final List<Cell> shown) {
 		for (final Cell cell : shown) {
-			if (!visible(cell)) {
+			if (!visible(cell) || (cell.owned <= 0)) {
 				continue;
 			}
-			if (cell.number >= 0) {
-				shapes.setColor(GOLD);
-				shapes.rect(sx(cell.leftDp), sy(cell.topDp() - MacroLayout.CHIP), dp(numberChipDp(cell)),
-						dp(MacroLayout.CHIP));
-				shapes.setColor(DANGER);
-				shapes.rect(sx(cell.rightDp() - MacroLayout.CHIP), sy(cell.topDp() - MacroLayout.CHIP),
-						dp(MacroLayout.CHIP), dp(MacroLayout.CHIP));
-			}
-			else if (cell.owned > 0) {
-				shapes.setColor(CHIP);
-				shapes.rect(sx(cell.rightDp() - 18f), sy(cell.bottomDp + 1f), dp(17f), dp(13f));
-			}
+			shapes.setColor(CHIP);
+			shapes.rect(sx(cell.rightDp() - 19f), sy(cell.bottomDp + 1f), dp(18f), dp(14f));
 		}
-	}
-
-	/** A two-digit number needs a wider chip than a one-digit one, or the digits squeeze into each other. */
-	private static float numberChipDp(final Cell cell) {
-		return (cell.number < 10) ? MacroLayout.CHIP : (MacroLayout.CHIP + 9f);
 	}
 
 	private void drawText(final SpriteBatch batch, final List<Cell> shown, final MacroPlanExecutor executor) {
@@ -611,52 +826,72 @@ final class MacroPanel {
 		if ((title == null) || (caption == null) || (chip == null)) {
 			return;
 		}
-		title.setColor(this.sheet == Sheet.BUILD ? CHIP : GOLD);
-		centred(batch, title, "BUILD", sx(tabLeftDp(Sheet.BUILD) + ((TAB_WIDTH - 2f) / 2f)), sy(tabBottomDp() + 14f));
-		title.setColor(this.sheet == Sheet.ARMY ? CHIP : GOLD);
-		centred(batch, title, "ARMY", sx(tabLeftDp(Sheet.ARMY) + ((TAB_WIDTH - 2f) / 2f)), sy(tabBottomDp() + 14f));
+		// The header.
+		title.setColor(this.sheet == Sheet.BUILD ? TEXT : SUB);
+		centred(batch, title, "BUILD", sx(tabLeftDp(Sheet.BUILD) + (TAB_WIDTH / 2f)),
+				sy(tabBottomDp() + CHIP_TEXT));
+		title.setColor(this.sheet == Sheet.ARMY ? TEXT : SUB);
+		centred(batch, title, "UNITS", sx(tabLeftDp(Sheet.ARMY) + (TAB_WIDTH / 2f)),
+				sy(tabBottomDp() + CHIP_TEXT));
 		title.setColor(GOLD);
-		centred(batch, title, "x", sx(closeLeftDp() + (CHIP_HEIGHT / 2f)), sy(tabBottomDp() + 14f));
-		if (this.sheet == Sheet.BUILD) {
-			caption.setColor(TEXT);
-			draw(batch, caption, "food " + this.supplyText, sx(pauseLeftDp() - 150f), sy(tabBottomDp() + 13f),
-					dp(146f));
-			chip.setColor(insidePaused() ? CHIP : TEXT);
-			centred(batch, chip, insidePaused() ? "paused" : "pause", sx(pauseLeftDp() + 22f),
-					sy(tabBottomDp() + 13f));
-		}
-		// The two lists, and what each one is.
-		label(batch, caption, "AVAILABLE - WHAT YOU HAVE", this.availableTopDp);
-		label(batch, caption, "ORDER - WHAT YOU ARE ABOUT TO HAVE", this.orderTopDp);
-		if (this.ticketCells == 0) {
-			caption.setColor(SUB);
-			draw(batch, caption, "empty - the plan does nothing", sx(gridLeftDp()), sy(this.orderTopDp - LABEL - 9f),
-					dp(panelRightDp() - gridLeftDp() - MacroLayout.MARGIN));
-		}
-		for (final Cell cell : shown) {
-			if (!visible(cell)) {
+		centred(batch, title, "x", sx(closeLeftDp() + (CHIP_HEIGHT / 2f)), sy(tabBottomDp() + CHIP_TEXT));
+		chip.setColor(this.foodFraction >= 1f ? DANGER : SUB);
+		rightAligned(batch, chip, this.foodText, sx(foodTextRightDp()), sy(tabBottomDp() + CHIP_TEXT),
+				dp(FOOD_TEXT));
+		chip.setColor(insidePaused() ? TEXT : SUB);
+		centred(batch, chip, insidePaused() ? "supply paused" : "hold supply",
+				sx(pauseLeftDp() + (PAUSE_CHIP / 2f)), sy(tabBottomDp() + CHIP_TEXT));
+		// The queue's label, its tally, and its rows.
+		caption.setColor(SUB);
+		draw(batch, caption, "ORDER - WHAT HAPPENS NEXT", sx(bodyLeftDp()), sy(queueRowsTopDp() + LABEL - 3f),
+				dp(MacroLayout.QUEUE_WIDTH));
+		caption.setColor(SUB);
+		draw(batch, caption, tally(), sx(bodyLeftDp()), sy(queueTallyTopDp() + TALLY - 1f),
+				dp(MacroLayout.QUEUE_WIDTH) - (queueOverflows() ? 40f : 0f));
+		for (final Cell row : queue()) {
+			if (!visible(row)) {
 				continue;
 			}
-			if (cell.number >= 0) {
-				chip.setColor(CHIP);
-				centred(batch, chip, Integer.toString(cell.number), sx(cell.leftDp + (numberChipDp(cell) / 2f)),
-						sy(cell.topDp() - 3.5f));
-				chip.setColor(Color.WHITE);
-				centred(batch, chip, "-", sx(cell.rightDp() - (MacroLayout.CHIP / 2f)), sy(cell.topDp() - 3.5f));
+			chip.setColor(GOLD);
+			rightAligned(batch, chip, Integer.toString(row.number), sx(row.numberRightDp()),
+					sy(row.bottomDp + 22f), dp(20f));
+			title.setColor(TEXT);
+			draw(batch, title, row.name, sx(row.textLeftDp()), sy(row.bottomDp + 19f),
+					dp(row.removeLeftDp() - row.textLeftDp() - 4f));
+			caption.setColor(row.stuck ? DANGER : SUB);
+			draw(batch, caption, row.status, sx(row.textLeftDp()), sy(row.bottomDp + 8f),
+					dp(row.removeLeftDp() - row.textLeftDp() - 4f));
+			title.setColor(DANGER);
+			centred(batch, title, "x", sx(row.removeLeftDp() + (ROW_REMOVE / 2f)), sy(row.bottomDp + 21f));
+		}
+		// The blocks of icons on the right, each under its own label.
+		for (final Section section : sections()) {
+			label(batch, caption, section.label, section.labelTopDp);
+		}
+		if (executor == null) {
+			return;
+		}
+		for (final Cell cell : shown) {
+			if (!visible(cell) || (cell.owned <= 0)) {
+				continue;
 			}
-			else if (cell.owned > 0) {
-				chip.setColor(SUB);
-				centred(batch, chip, "x" + cell.owned, sx(cell.rightDp() - 9.5f), sy(cell.bottomDp + 10f));
-			}
+			chip.setColor(SUB);
+			rightAligned(batch, chip, Integer.toString(cell.owned), sx(cell.rightDp() - 2f),
+					sy(cell.bottomDp + 12f), dp(18f));
 		}
 		// One line along the bottom: what the plan is doing, and -- after a tap -- what was just done.
 		caption.setColor(this.info.isEmpty() ? SUB : GOLD);
 		draw(batch, caption, this.info.isEmpty() ? summary(executor) : this.info, sx(panelLeftDp() + 10f),
-				sy(panelBottomDp() + INFO - 3f), dp(panelRightDp() - panelLeftDp() - (overflows() ? 56f : 20f)));
-		if (overflows()) {
+				sy(panelBottomDp() + INFO - 3f), dp(panelRightDp() - panelLeftDp() - (gridOverflows() ? 58f : 20f)));
+		if (gridOverflows()) {
 			chip.setColor(SUB);
-			centred(batch, chip, "^", sx(arrowLeftDp(false) + 9f), sy(panelBottomDp() + INFO - 3f));
-			centred(batch, chip, "v", sx(arrowLeftDp(true) + 9f), sy(panelBottomDp() + INFO - 3f));
+			centred(batch, chip, "^", sx(arrowLeftDp(false) + 9f), sy(panelBottomDp() + INFO - 4f));
+			centred(batch, chip, "v", sx(arrowLeftDp(true) + 9f), sy(panelBottomDp() + INFO - 4f));
+		}
+		if (queueOverflows()) {
+			chip.setColor(GOLD);
+			centred(batch, chip, "^", sx(queueArrowLeftDp(false) + 8f), sy(queueTallyTopDp() + TALLY - 1f));
+			centred(batch, chip, "v", sx(queueArrowLeftDp(true) + 8f), sy(queueTallyTopDp() + TALLY - 1f));
 		}
 	}
 
@@ -665,7 +900,16 @@ final class MacroPanel {
 			return;
 		}
 		font.setColor(SUB);
-		draw(batch, font, text, sx(gridLeftDp()), sy(topDp - 2f), dp(panelRightDp() - gridLeftDp() - 8f));
+		draw(batch, font, text, sx(gridLeftDp()), sy(topDp - 2f), dp(gridWidthDp()));
+	}
+
+	/** What the plan is made of, in the sketch's words: how many tickets, and how many are about to be bought. */
+	private String tally() {
+		if (this.queueCount == 0) {
+			return "empty - the plan does nothing";
+		}
+		return this.queueCount + " tickets - " + this.queueCounts[0] + " ready, " + this.queueCounts[1] + " waiting, "
+				+ this.queueCounts[2] + " stuck";
 	}
 
 	/** The line along the bottom while nothing was tapped: what the plan is, at a glance. */
@@ -676,19 +920,23 @@ final class MacroPanel {
 		if (!executor.isSeeded()) {
 			return "no base yet - the plan starts when you have one";
 		}
-		return this.ticketCells + " in the plan - tap an icon to add, a number to move it up, long press to move it down";
+		return this.queueCount + " in the plan - tap a row to bring it one step sooner, hold it to push it back";
 	}
 
-	/** The supply line's words: the food it is buying headroom for, and what it would build. */
-	private String supplyReport(final MacroPlanExecutor executor) {
+	/** The food the base is using, as the sketch's bar and number say it: headroom is what the supply line buys. */
+	private void supplyReport(final MacroPlanExecutor executor) {
+		if ((this.ui == null) || (this.ui.war3MapViewer == null) || (this.ui.war3MapViewer.simulation == null)) {
+			return;
+		}
 		final CPlayer player = this.ui.war3MapViewer.simulation
 				.getPlayer(this.ui.war3MapViewer.getLocalPlayerIndex());
 		if (player == null) {
-			return "";
+			return;
 		}
-		final War3ID type = (executor == null) ? null : executor.getSupplyType();
-		return player.getFoodUsed() + "/" + player.getFoodCapLimit() + " - "
-				+ ((type == null) ? "no supply" : nameOf(type, MacroTicketKind.BUILD));
+		final int used = player.getFoodUsed();
+		final int cap = player.getFoodCapLimit();
+		this.foodText = "food " + used + "/" + cap;
+		this.foodFraction = (cap <= 0) ? 0f : Math.min(1f, used / (float) cap);
 	}
 
 	private boolean insidePaused() {
@@ -718,7 +966,6 @@ final class MacroPanel {
 		Gdx.gl.glDisable(GL20.GL_BLEND);
 		batch.begin();
 	}
-
 	// ------------------------------------------------------------------ text helpers
 
 	private void draw(final SpriteBatch batch, final BitmapFont font, final String text, final float x, final float y,
@@ -735,6 +982,17 @@ final class MacroPanel {
 			}
 		}
 		font.draw(batch, this.layout, x, y);
+	}
+
+	/** Text that ends at a given x: the food number, an owned count, a row's number -- all right-aligned. */
+	private void rightAligned(final SpriteBatch batch, final BitmapFont font, final String text, final float rightX,
+			final float y, final float maxWidth) {
+		if (text.isEmpty()) {
+			return;
+		}
+		this.layout.setText(font, text);
+		final float width = Math.min(this.layout.width, maxWidth);
+		font.draw(batch, this.layout, rightX - width, y);
 	}
 
 	private void centred(final SpriteBatch batch, final BitmapFont font, final String text, final float centreX,
@@ -782,9 +1040,9 @@ final class MacroPanel {
 	// ------------------------------------------------------------------ input
 
 	/**
-	 * A tap: the two buttons while the panel is closed, and inside the sheet -- add, sooner, remove, switch sheet, close,
-	 * page, pause. Every tap inside the open panel is eaten, even on empty panel, so a stray thumb cannot click the
-	 * world through it.
+	 * A tap: the two buttons while the panel is closed, and inside the sheet -- a row sooner, a row's x out, an icon
+	 * added, sheet, close, page, pause. Every tap inside the open panel is eaten, even on an empty part of it, so a
+	 * stray thumb cannot click the world through it.
 	 */
 	boolean tap(final float worldX, final float worldY, final MacroPlanExecutor executor) {
 		layoutInterface();
@@ -820,6 +1078,21 @@ final class MacroPanel {
 			open(Sheet.ARMY);
 			return true;
 		}
+		if (insidePause(x, y)) {
+			if (executor != null) {
+				executor.setSupplyPaused(!executor.isSupplyPaused());
+				this.info = executor.isSupplyPaused() ? "supply paused - no farms or wells are ordered" : "supply resumed";
+			}
+			return true;
+		}
+		if (insideQueueArrow(x, y, false)) {
+			pageQueue(-1);
+			return true;
+		}
+		if (insideQueueArrow(x, y, true)) {
+			pageQueue(1);
+			return true;
+		}
 		if (insideArrow(x, y, false)) {
 			page(-1);
 			return true;
@@ -828,49 +1101,43 @@ final class MacroPanel {
 			page(1);
 			return true;
 		}
-		if (insidePause(x, y)) {
-			if (executor != null) {
-				executor.setSupplyPaused(!executor.isSupplyPaused());
-				this.info = executor.isSupplyPaused() ? "supply paused - no farms or wells are ordered" : "supply resumed";
+		for (final Cell row : queue()) {
+			if (!visible(row) || !row.inside(x, y)) {
+				continue;
 			}
-			return true;
-		}
-		if ((y > bodyTopDp()) || (y < bodyBottomDp())) {
+			if (executor == null) {
+				return true;
+			}
+			if (row.onRemove(x, y)) {
+				executor.removeAt(row.index);
+				this.info = row.name + " - removed";
+				this.cells = null;
+				return true;
+			}
+			final boolean moved = executor.sooner(row.index);
+			this.info = row.name + (moved ? " - now " + row.number : " - already first")
+					+ (row.status.isEmpty() ? "" : ", " + row.status);
+			this.cells = null;
 			return true;
 		}
 		for (final Cell cell : cells(executor)) {
 			if (!visible(cell) || !cell.inside(x, y)) {
 				continue;
 			}
-			if (cell.number < 0) {
-				if (executor != null) {
-					final MacroTicket ticket = executor.addTicket(cell.rawcode);
-					this.info = nameOf(cell.rawcode) + " - added at " + executor.getPlan().indexOf(ticket)
-							+ (cell.status.isEmpty() ? "" : ", " + cell.status);
-					this.cells = null;
-				}
+			if (executor == null) {
 				return true;
 			}
-			if (cell.onMinus(x, y)) {
-				if (executor != null) {
-					executor.removeAt(cell.number);
-					this.info = nameOf(cell.rawcode) + " - removed";
-					this.cells = null;
-				}
-				return true;
-			}
-			if (executor != null) {
-				final boolean moved = executor.sooner(cell.number);
-				this.info = nameOf(cell.rawcode) + (moved ? " - now " + (cell.number - 1) : " - already first")
-						+ (cell.status.isEmpty() ? "" : ", " + cell.status);
-				this.cells = null;
-			}
+			final MacroTicket ticket = executor.addTicket(cell.rawcode);
+			this.info = nameOf(cell.rawcode) + " - added at "
+					+ (executor.getPlan().indexOf(ticket) + 1)
+					+ (cell.status.isEmpty() ? "" : ", " + cell.status);
+			this.cells = null;
 			return true;
 		}
 		return true;
 	}
 
-	/** A long press on a ticket: it runs one number later. Anywhere else it means nothing, and is not eaten. */
+	/** A long press on a row: it runs one number later. Anywhere else it means nothing, and is not eaten. */
 	boolean longPress(final float worldX, final float worldY, final MacroPlanExecutor executor) {
 		layoutInterface();
 		this.lastExecutor = executor;
@@ -882,13 +1149,13 @@ final class MacroPanel {
 		if (!insidePanel(x, y)) {
 			return false;
 		}
-		for (final Cell cell : cells(executor)) {
-			if (!visible(cell) || !cell.inside(x, y) || (cell.number < 0) || cell.onMinus(x, y)) {
+		for (final Cell row : queue()) {
+			if (!visible(row) || !row.inside(x, y) || row.onRemove(x, y)) {
 				continue;
 			}
-			final boolean moved = executor.later(cell.number);
-			this.info = nameOf(cell.rawcode) + (moved ? " - now " + (cell.number + 1) : " - already last")
-					+ (cell.status.isEmpty() ? "" : ", " + cell.status);
+			final boolean moved = executor.later(row.index);
+			this.info = row.name + (moved ? " - now " + (row.number + 1) : " - already last")
+					+ (row.status.isEmpty() ? "" : ", " + row.status);
 			this.cells = null;
 			return true;
 		}
@@ -915,11 +1182,18 @@ final class MacroPanel {
 		this.cells = null;
 	}
 
-	/** One page down or up, only ever needed by a plan longer than the screen. */
+	/** One page of the queue: whole rows only, and never a page past the last ticket. */
+	private void pageQueue(final int direction) {
+		final int fit = queueRowsFit();
+		this.queueFirstRow = MacroLayout.clampFirstRow(this.queueFirstRow + (direction * fit), this.queueCount, fit);
+		this.cells = null;
+	}
+
+	/** One page of the icons, only ever needed when a block is taller than the band it is drawn in. */
 	private void page(final int direction) {
 		cells(this.lastExecutor);
 		final float step = Math.max(MacroLayout.CELL, bodyHeightDp() - MacroLayout.CELL);
-		this.scrollDp = MacroLayout.clampScroll(this.scrollDp + (direction * step), this.contentDp, bodyHeightDp());
+		this.scrollDp = MacroLayout.clampScroll(this.scrollDp + (direction * step), this.gridContentDp, bodyHeightDp());
 		this.cells = null;
 	}
 
@@ -935,7 +1209,6 @@ final class MacroPanel {
 		}
 		return count;
 	}
-
 	// ------------------------------------------------------------------ the panel's own log
 
 	/** Once a minute, the numbers every tap is answered with: the first thing to read when a button stops answering. */

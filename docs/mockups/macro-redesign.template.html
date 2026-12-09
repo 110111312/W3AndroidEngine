@@ -260,13 +260,14 @@ h1 span { color: var(--gold); }
 		<img class="bg" src="assets/game.jpg" alt="">
 		<div class="hud-edge"></div>
 		<div class="buttons">
+			<!-- column-reverse: the first child is the lower button, and the lower button is the army's -->
+			<div class="mbtn" data-open="army">
+				<img src="assets/hall-ne.png" id="art-army" alt="">
+				<span class="badge" id="badge-army">16</span>
+			</div>
 			<div class="mbtn" data-open="build">
 				<img src="assets/build-ne.png" id="art-build" alt="">
 				<span class="badge" id="badge-build">7</span>
-			</div>
-			<div class="mbtn" data-open="army">
-				<img src="assets/hall-ne.png" id="art-army" alt="">
-				<span class="badge" id="badge-army">7</span>
 			</div>
 		</div>
 		<div class="sheet" id="sheet"></div>

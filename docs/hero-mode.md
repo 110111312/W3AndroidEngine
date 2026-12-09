@@ -348,20 +348,28 @@ Settled, and no longer up for renegotiation without a good reason:
     a dependency is the game's own answer (`MISSING_REQUIREMENT`), never the number. This holds for buildings and for
     units alike; it was decided while testing a town-hall upgrade that held the whole plan for several minutes.
 32. **The macro panel is two buttons above the skill arc**, each opening a sheet into the right-middle band that
-    never covers the stick, the skills, or the hero: available icons above (owned counts, no grouping on the army
-    sheet), the numbered order below. `docs/mockups/macro-panel.html` is the settled design. On a touch screen the
-    sketch's right click is a **long press**, and its shift-click has no binding at all: a tap on a ticket makes it one
-    number sooner, a long press one number later, the `-` removes it, and the available grid adds a ticket at the end.
-    **Taps only** — drags belong to the stick and to aiming — so the sheet pages with two arrows in its header rather
-    than scrolling, since a scroll would have to swallow drags. Edits are local-player state for now; when multiplayer
-    is targeted they become commands, which is why every edit goes through `MacroPlanExecutor`'s own add/sooner/later/
-    remove and not through the panel's drawing code.
+    never covers the stick, the skills, or the hero. The settled design is `docs/mockups/macro-redesign.html`
+    (variant A): the plan down the left as one queue -- number, icon, name, and what the ticket is waiting for -- and
+    the icons of the open tab to its right, buildings and researches under their own headings or one flat list of what
+    the halls train. The queue is the same on both tabs because a tab is a place to add, not a second plan.
+    On a touch screen the sketch's scroll is **two arrows**: drags belong to the stick and to aiming. A tap on a row
+    makes it one number sooner, a long press one number later, the `x` removes it, and an available icon adds a ticket
+    at the end -- **taps only**, and a locked icon still adds, because planning a locked building and watching it wait
+    is the point of a plan. Edits are local-player state for now; when multiplayer is targeted they become commands,
+    which is why every edit goes through `MacroPlanExecutor`'s own add/sooner/later/remove and not through the panel's
+    drawing code.
     **Where the pair sits is computed, not judged by eye.** The hero tray's topmost drawing is not a circle but the
     ultimate's learn badge, 172.7dp above the interface's bottom edge, and the first build put the lower button 23dp
-    over it — close enough to read as part of the arc. `HeroTray.clusterTopDp()` now reports that height and
+    over it -- close enough to read as part of the arc. `HeroTray.clusterTopDp()` now reports that height and
     `MacroLayout.buttonCentreDp` stacks the pair a documented `BUTTON_AIR` (50dp) above it, so the buttons cannot end
-    up on the skills again when the tray's numbers change; `MacroButtonPlacementTest` pins the arithmetic, and the
-    sketch's closed view is drawn from the same numbers.
+    up on the skills again when the tray's numbers change; `MacroButtonPlacementTest` pins the arithmetic.
+    **The layout is data, and it is checked against the sketch.** `MacroLayout.Sheet` computes every dp the sheet is
+    drawn and hit-tested with from the screen size alone, `MacroSheetTest` holds those numbers against the sketch's CSS
+    and writes the same layout as an SVG in `core/build/reports/macro-sheet.svg`, and the panel draws from that record
+    rather than from its own constants -- a rect that exists twice is a tap that lands where nothing was painted.
+    Three things the sketch shows are **not built yet**, each for a reason: the footer's gold-and-lumber total and the
+    upgrade-level chips (a ticket's price is the ability's at the moment it is bought, and a total recomputed in the
+    panel could disagree with the gold actually charged); and the `wait 85 gold` wording, which today says `wait`.
 Two consequences that were not obvious when the design was written:
 
 - **the hero must be able to attack.** With no right-click and no attack button she could never fight, which is why

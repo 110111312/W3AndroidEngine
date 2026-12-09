@@ -11,9 +11,9 @@ import org.junit.jupiter.api.Test;
  */
 class MacroLayoutTest {
 	@Test
-	void theWholeWidthOfAPhoneHoldsSixteenIcons() {
-		// The sheet as this phone shows it: nearly the whole 800dp screen, less its margins.
-		assertEquals(16, MacroLayout.columns(788f));
+	void theColumnRightOfTheQueueHoldsEightIcons() {
+		// The sheet as this phone shows it: 760dp less its margins and the queue down the left.
+		assertEquals(8, MacroLayout.columns(448f));
 	}
 
 	@Test
@@ -40,5 +40,21 @@ class MacroLayoutTest {
 	@Test
 	void contentThatFitsDoesNotScrollAtAll() {
 		assertEquals(0f, MacroLayout.clampScroll(60f, 100f, 120f), 0.001f);
+	}
+
+	@Test
+	void theQueueColumnHoldsSevenRowsBetweenTheHeaderAndTheFooter() {
+		// 302dp of body, less the label, the sum line and their gaps: the sketch's own seven rows at 30dp.
+		assertEquals(7, MacroLayout.queueRowsThatFit(250f));
+		assertEquals(1, MacroLayout.queueRowsThatFit(0f));
+		assertEquals(MacroLayout.ROW + MacroLayout.ROW_GAP, MacroLayout.queueRowTopDp(1), 0.001f);
+	}
+
+	@Test
+	void aShortLastPageIsStillAPageOfWholeRows() {
+		// 24 tickets, seven to a page: the last page starts at 17 and ends exactly on the last one.
+		assertEquals(17, MacroLayout.clampFirstRow(21, 24, 7));
+		assertEquals(0, MacroLayout.clampFirstRow(-3, 24, 7));
+		assertEquals(0, MacroLayout.clampFirstRow(4, 5, 7));
 	}
 }
