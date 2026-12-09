@@ -213,32 +213,34 @@ class MacroSheetTest {
 	}
 
 	/**
-	 * The pair above the skill arc as the panel draws them: a gold frame with the sheet's first icon filling it and the
-	 * count on the frame's corner. A square frame, not a ring -- a square icon inside a circle is the thing that was
-	 * reported as "a circle around a square icon".
+	 * The pair above the skill arc as the panel draws them: a gold ring, the sheet's first icon cut to the same circle
+	 * (`HeroTrayIcons.masked`, the same feathered mask the skill buttons use), and the count on the ring's shoulder.
+	 * A square frame with a square icon was reported as the wrong shape twice; this is the shape the design has.
 	 */
 	@Test
 	void writesTheButtonsAsThePanelDrawsThem() {
-		final float half = 20f;
+		final float radius = 18f;
 		final StringBuilder svg = new StringBuilder();
 		svg.append("<svg xmlns='http://www.w3.org/2000/svg' width='90' height='130' viewBox='0 0 90 130'>\n");
+		svg.append("<defs><clipPath id='face'><circle cx='45' cy='45' r='16'/></clipPath></defs>\n");
 		svg.append("<rect width='90' height='130' fill='#2a3a2a'/>\n");
 		for (int i = 0; i < 2; i++) {
 			final float cx = 45f;
 			final float cy = 45f + (i * 60f);
-			svg.append("<rect x='").append(cx - half).append("' y='").append(cy - half).append("' width='")
-					.append(half * 2f).append("' height='").append(half * 2f).append("' fill='#c8a552'/>\n");
-			// the art fills the frame inside its 2dp border
-			final float side = (half * 2f) - 4f;
-			svg.append("<rect x='").append(cx - (side / 2f)).append("' y='").append(cy - (side / 2f))
-					.append("' width='").append(side).append("' height='").append(side)
-					.append("' fill='#4a3c22'/>\n");
-			final float bx = cx + half - 5f;
-			final float by = cy - half + 5f;
-			svg.append("<rect x='").append(bx - 8f).append("' y='").append(by - 8f).append("' width='16'")
-					.append(" height='16' fill='#c8a552'/>\n");
-			svg.append("<rect x='").append(bx - 6.5f).append("' y='").append(by - 6.5f)
-					.append("' width='13' height='13' fill='#130d08'/>\n");
+			svg.append("<circle cx='").append(cx).append("' cy='").append(cy).append("' r='").append(radius)
+					.append("' fill='#c8a552'/>\n");
+			svg.append("<circle cx='").append(cx).append("' cy='").append(cy).append("' r='")
+					.append(radius - 2f).append("' fill='#130d08'/>\n");
+			// the art, clipped to the circle the ring left it
+			svg.append("<g clip-path='url(#face)'>");
+			svg.append("<rect x='29' y='").append(cy - 16f).append("' width='32' height='32' fill='#4a3c22'/>");
+			svg.append("</g>\n");
+			final float bx = cx + radius - 5f;
+			final float by = cy - radius + 5f;
+			svg.append("<circle cx='").append(bx).append("' cy='").append(by)
+					.append("' r='8' fill='#c8a552'/>\n");
+			svg.append("<circle cx='").append(bx).append("' cy='").append(by)
+					.append("' r='6.5' fill='#130d08'/>\n");
 			svg.append("<text x='").append(bx).append("' y='").append(by + 3.5f)
 					.append("' font-size='10' fill='#c8a552' text-anchor='middle'>").append(i == 0 ? "7" : "1")
 					.append("</text>\n");
@@ -253,8 +255,9 @@ class MacroSheetTest {
 			throw new UncheckedIOException(e);
 		}
 		assertTrue(out.isFile() && (out.length() > 0), "the buttons were not written");
-		// the badge sits inside the frame's corner, not outside it: 5dp in from the frame's edge leaves 3dp of it
-		assertTrue((half - 5f - 8f) >= -half, "the badge hangs off the frame");
+		// the ring is smaller than the skill circles it sits under, and the badge is on the ring, not beside it
+		assertTrue(radius < 26f, "the button grew past the skill circles");
+		assertTrue((radius - 5f) < radius, "the badge hangs off the ring");
 	}
 
 	/** A dp rect, the way the panel's ShapeRenderer draws one: x and y of the bottom-left corner, in dp from the

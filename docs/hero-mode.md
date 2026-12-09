@@ -355,18 +355,23 @@ Settled, and no longer up for renegotiation without a good reason:
     On a touch screen the sketch's scroll is **two 26dp pager chips with the range beside them** -- `1-7 of 22`,
     `12 of 27` -- because a list whose end is off the screen and unmentioned reads as the whole list, which is exactly
     how the first build was reported ("the list is not scrollable, so I don't know what's after those first ones").
-    Drags belong to the stick and to aiming, so the pages are tapped, not dragged. A tap on a row
+    Drags belong to the stick and to aiming, so the pages are tapped -- and the lists are **also dragged**, because a
+    finger on a modal sheet can only plausibly mean the sheet: `HeroMode.beginStick` gives the drag to the panel when it
+    lands in either list's band, so the queue steps a row at a time under the thumb and the icons follow it. A drag
+    that ends on a row is not a tap on that row, or removing a ticket would be a thing scrolling could do by accident. A tap on a row
     makes it one number sooner, a long press one number later, the `x` removes it, and an available icon adds a ticket
     at the end -- **taps only**, and a locked icon still adds, because planning a locked building and watching it wait
     is the point of a plan. Edits are local-player state for now; when multiplayer is targeted they become commands,
     which is why every edit goes through `MacroPlanExecutor`'s own add/sooner/later/remove and not through the panel's
     drawing code.
-    **The pair draws the design's buttons, not a number and a word.** Each button carries the icon of the first entry
-    on the sheet it opens -- the building at the head of the build list, the first unit the halls train -- with the count
-    of waiting tickets as a badge on the frame's corner. Two earlier builds got this wrong in different ways: the first
-    drew a gold ring with the count in the middle and the word `build` under it, and the second put a square icon inside
-    that ring, which read as "a circle around a square icon". The frame is square because a square texture cannot be
-    clipped to a circle without a shader or a stencil, and the game's own command card is square anyway.
+    **The pair draws the design's buttons, not a number and a word.** A gold ring, the icon of the first entry on the
+    sheet it opens -- the building at the head of the build list, the first unit the halls train -- cut to the same
+    circle by the same feathered mask the skill arc uses (`HeroTrayIcons.masked`), and the count of waiting tickets on a
+    small circular badge at the ring's shoulder. Three earlier builds got this wrong in different ways: a ring with the
+    count in the middle and the word `build` under it; then a square icon inside the ring, "a circle around a square
+    icon"; then a square frame, which was not the design at all. The art is fetched on the frame that first needs it
+    rather than on the sheet's rebuild beat, because waiting for a rebuild left the buttons as two black holes until
+    something else happened to rebuild the sheet.
     **Where the pair sits is computed, not judged by eye.** The hero tray's topmost drawing is not a circle but the
     ultimate's learn badge, 172.7dp above the interface's bottom edge, and the first build put the lower button 23dp
     over it -- close enough to read as part of the arc. `HeroTray.clusterTopDp()` now reports that height and

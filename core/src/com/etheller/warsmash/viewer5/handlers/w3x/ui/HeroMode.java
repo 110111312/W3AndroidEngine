@@ -371,7 +371,16 @@ final class HeroMode implements HeroTouchHost {
 
 	@Override
 	public boolean beginStick(final float screenX, final float screenY) {
-		if (!canTakeTouches() || isRightHalf(screenX) || isOverInterface(screenX, screenY)) {
+		if (!canTakeTouches()) {
+			return false;
+		}
+		// A thumb on the open sheet is a thumb scrolling a list, not steering: the sheet covers the stick and the hero
+		// has no business walking while the player is reading their plan.
+		final Vector2 onSheet = toUi(screenX, screenY, this.uiPoint);
+		if (this.panel.beginScroll(onSheet.x, onSheet.y)) {
+			return true;
+		}
+		if (isRightHalf(screenX) || isOverInterface(screenX, screenY)) {
 			return false;
 		}
 		// Walking away from an aim gives it up: the stick and an aim are two intentions at once.
@@ -385,11 +394,20 @@ final class HeroMode implements HeroTouchHost {
 
 	@Override
 	public void dragStick(final float screenX, final float screenY) {
+		if (this.panel.scrolling()) {
+			final Vector2 onSheet = toUi(screenX, screenY, this.uiPoint);
+			this.panel.dragScroll(onSheet.x, onSheet.y);
+			return;
+		}
 		this.stick.move(screenX, screenY);
 	}
 
 	@Override
 	public void endStick() {
+		if (this.panel.scrolling()) {
+			this.panel.endScroll();
+			return;
+		}
 		if (!this.stick.isActive()) {
 			return;
 		}

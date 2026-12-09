@@ -67,6 +67,14 @@ final class MacroLayout {
 		return row * (ROW + ROW_GAP);
 	}
 
+	/**
+	 * How many rows a drag of this distance steps, whole rows only and rounded towards zero: a finger that has not
+	 * travelled a row yet has not moved the list, which is what keeps a tap from nudging it.
+	 */
+	static int rowsForDrag(final float travelDp) {
+		return (int) (travelDp / (ROW + ROW_GAP));
+	}
+
 	/** How many queue rows fit in a column of this height: whole rows only, and never fewer than one. */
 	static int queueRowsThatFit(final float heightDp) {
 		final int fit = (int) Math.floor((heightDp + ROW_GAP) / (ROW + ROW_GAP));

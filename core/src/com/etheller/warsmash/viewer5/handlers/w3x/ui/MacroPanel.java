@@ -70,7 +70,7 @@ final class MacroPanel {
 	// The two buttons, stacked up the right edge a clear gap above the hero tray. The height is not tuned by eye: it
 	// comes from the tray's own topmost point (its ultimate's learn badge), so the pair cannot end up drawn over the
 	// skill arc again when the tray's numbers change.
-	private static final float BUTTON_RADIUS = 20f;
+	private static final float BUTTON_RADIUS = 18f;
 	private static final float BUTTON_INSET = 14f;
 	private static final float ARMY_CENTRE = MacroLayout.buttonCentreDp(0, HeroTray.clusterTopDp(), BUTTON_RADIUS);
 	private static final float BUILD_CENTRE = MacroLayout.buttonCentreDp(1, HeroTray.clusterTopDp(), BUTTON_RADIUS);
@@ -133,6 +133,13 @@ final class MacroPanel {
 	private float scrollDp;
 	private int queueFirstRow;
 	private float gridContentDp;
+	/** A drag on the sheet: which column took it, how far the finger has travelled, and how much of that is spent. */
+	private boolean scrolling;
+	private boolean scrollQueue;
+	private float scrollLastYDp;
+	private float scrollAccDp;
+	private float scrollTravelDp;
+	private long scrollRebuildAtMs;
 	/** The whole plan, not the page of it on screen: the tally and the summary speak for all of it. */
 	private int queueCount;
 	private final int[] queueCounts = new int[3];
@@ -144,6 +151,8 @@ final class MacroPanel {
 	/** The two buttons' art, cached: the icons of the sheets' first entries, which do not change between closes. */
 	private Texture artBuild;
 	private Texture artArmy;
+	private HeroTrayIcons icons;
+	private long artRetryAtMs;
 	/** The font whose digits were last measured, and their fixed advance. */
 	private BitmapFont digitFont;
 	private float digitWidth;
@@ -481,9 +490,6 @@ final class MacroPanel {
 			return this.cells;
 		}
 		this.rebuildAtMs = TimeUtils.millis() + REFRESH_MS;
-		if ((this.artBuild == null) || (this.artArmy == null)) {
-			refreshArt(executor);
-		}
 		final List<Cell> built = new ArrayList<>();
 		final List<Cell> queue = new ArrayList<>();
 		final List<Section> rebuilt = new ArrayList<>();
@@ -678,109 +684,139 @@ final class MacroPanel {
 	}
 
 	private void drawButtons(final SpriteBatch batch, final ShapeRenderer shapes, final MacroPlanExecutor executor) {
+		final BitmapFont title = titleFont();
+		// Three passes: the rings, then the art, then the badges. Each needs the batch in its own state, and a number
+		// drawn under the frame it belongs to is a number nobody sees.
 		batch.end();
 		shapes.setProjectionMatrix(batch.getProjectionMatrix());
-		Gdx.gl.glEnable(GL20.GL_BLEND);
 		shapes.begin(ShapeType.Filled);
-		button(shapes, Sheet.BUILD);
-		button(shapes, Sheet.ARMY);
+		Gdx.gl.glEnable(GL20.GL_BLEND);
+		ring(shapes, Sheet.BUILD);
+		ring(shapes, Sheet.ARMY);
 		shapes.end();
 		Gdx.gl.glDisable(GL20.GL_BLEND);
 		batch.begin();
-		final BitmapFont title = titleFont();
+		drawFace(batch, Sheet.BUILD, executor);
+		drawFace(batch, Sheet.ARMY, executor);
+		batch.end();
+		shapes.begin(ShapeType.Filled);
+		Gdx.gl.glEnable(GL20.GL_BLEND);
+		badgeFrame(shapes, Sheet.BUILD, count(executor, false));
+		badgeFrame(shapes, Sheet.ARMY, count(executor, true));
+		shapes.end();
+		Gdx.gl.glDisable(GL20.GL_BLEND);
+		batch.begin();
 		if (title == null) {
 			return;
 		}
-		buttonFace(batch, shapes, Sheet.BUILD, title, count(executor, false));
-		buttonFace(batch, shapes, Sheet.ARMY, title, count(executor, true));
+		badgeNumber(batch, title, Sheet.BUILD, count(executor, false));
+		badgeNumber(batch, title, Sheet.ARMY, count(executor, true));
 	}
 
-	/** The frame the art sits in: gold, then the panel's own dark 1dp inside, so the art reads as framed. */
-	private void button(final ShapeRenderer shapes, final Sheet which) {
+	/** The ring the art sits in: gold, then the panel's own dark 2dp inside, which the art's own circle covers. */
+	private void ring(final ShapeRenderer shapes, final Sheet which) {
 		final float cx = sx(buttonCentreX());
 		final float cy = sy(buttonCentreY(which));
-		final float half = dp(BUTTON_RADIUS);
+		final float radius = dp(BUTTON_RADIUS);
 		shapes.setColor(GOLD);
-		shapes.rect(cx - half, cy - half, half * 2f, half * 2f);
+		shapes.circle(cx, cy, radius, 32);
 		shapes.setColor(PANEL_COLOR);
-		shapes.rect(cx - half + dp(2f), cy - half + dp(2f), (half * 2f) - dp(4f), (half * 2f) - dp(4f));
+		shapes.circle(cx, cy, radius - dp(2f), 32);
 	}
 
 	/**
-	 * One button: the art of what it opens filling the frame, and the number of tickets waiting in it as a small badge
-	 * on the frame's corner.
+	 * The art, cut to the same circle as the ring it sits in.
 	 * <p>
-	 * The art is the icon of the first thing on that sheet -- the building at the head of the build list, the first unit
-	 * the halls train -- so the button shows the sheet rather than a word for it. It was drawn inside a ring first, which
-	 * read as a circle around a square icon: a square texture cannot be clipped to a circle without a shader or a
-	 * stencil, and the game's own command card draws square buttons anyway, so the frame is square and the art fills it.
-	 * With no icon to draw (before the first rebuild) the frame keeps the count alone.
+	 * Warcraft's art is square, so the circle is a masked copy of the icon rather than a frame drawn around a square:
+	 * the same {@link HeroTrayIcons} the skill arc uses, with the same feathered edge, which is why the two now read as
+	 * one family of button. The panel keeps its own cache instead of borrowing the tray's -- two icons are not worth a
+	 * wire between them.
 	 */
-	private void buttonFace(final SpriteBatch batch, final ShapeRenderer shapes, final Sheet which,
-			final BitmapFont title, final int count) {
+	private void drawFace(final SpriteBatch batch, final Sheet which, final MacroPlanExecutor executor) {
+		final Texture art = buttonArt(which, executor);
+		if (art == null) {
+			return;
+		}
 		final float cx = sx(buttonCentreX());
 		final float cy = sy(buttonCentreY(which));
-		final float half = dp(BUTTON_RADIUS);
-		final Texture art = buttonArt(which);
-		if (art != null) {
-			final float side = (half * 2f) - dp(4f);
-			batch.setColor(1f, 1f, 1f, 1f);
-			batch.draw(art, cx - (side / 2f), cy - (side / 2f), side, side);
-		}
+		final float side = (2f * dp(BUTTON_RADIUS)) - dp(4f);
+		batch.setColor(1f, 1f, 1f, 1f);
+		batch.draw(art, cx - (side / 2f), cy - (side / 2f), side, side);
+	}
+
+	/**
+	 * The badge, on the ring's shoulder: a small gold circle with the count in it.
+	 * <p>
+	 * It is a circle because the button is one: a square badge on a round ring was the same shape clash, one size down.
+	 */
+	private void badgeFrame(final ShapeRenderer shapes, final Sheet which, final int count) {
 		if (count < 0) {
 			return;
 		}
-		// The badge hangs off the frame's upper right corner, gold on the panel's own dark.
-		final float badgeX = cx + half - dp(5f);
-		final float badgeY = cy + half - dp(5f);
-		final float badgeHalf = dp(8f);
-		batch.end();
-		shapes.setProjectionMatrix(batch.getProjectionMatrix());
-		shapes.begin(ShapeType.Filled);
-		Gdx.gl.glEnable(GL20.GL_BLEND);
+		final float x = sx(buttonCentreX() + BUTTON_RADIUS - 5f);
+		final float y = sy(buttonCentreY(which) + BUTTON_RADIUS - 5f);
+		final float radius = dp(8f);
 		shapes.setColor(GOLD);
-		shapes.rect(badgeX - badgeHalf, badgeY - badgeHalf, badgeHalf * 2f, badgeHalf * 2f);
+		shapes.circle(x, y, radius, 20);
 		shapes.setColor(PANEL_COLOR);
-		shapes.rect(badgeX - badgeHalf + dp(1.5f), badgeY - badgeHalf + dp(1.5f), (badgeHalf * 2f) - dp(3f),
-				(badgeHalf * 2f) - dp(3f));
-		shapes.end();
-		Gdx.gl.glDisable(GL20.GL_BLEND);
-		batch.begin();
-		title.setColor(GOLD);
-		centred(batch, title, Integer.toString(count), badgeX, badgeY - dp(4f));
+		shapes.circle(x, y, radius - dp(1.5f), 20);
 	}
 
-	/** The icon of the first thing on the sheet this button opens: what the button is for, drawn rather than named. */
-	private Texture buttonArt(final Sheet which) {
-		return (which == Sheet.ARMY) ? this.artArmy : this.artBuild;
+	private void badgeNumber(final SpriteBatch batch, final BitmapFont title, final Sheet which, final int count) {
+		if (count < 0) {
+			return;
+		}
+		title.setColor(GOLD);
+		centred(batch, title, Integer.toString(count), sx(buttonCentreX() + BUTTON_RADIUS - 5f),
+				sy(buttonCentreY(which) + BUTTON_RADIUS - 8f));
 	}
 
 	/**
-	 * Fills the two buttons' art from the engine once: the first icon of each sheet, which is the building the build list
-	 * opens on and the first unit the halls train. Cached rather than read per frame -- the executor rebuilds its
-	 * available list on every call -- and kept across closing, so a button never goes blank once it has had art.
+	 * The icon of the first thing on the sheet this button opens: what the button is for, drawn rather than named.
+	 * <p>
+	 * Fetched on the frame that first asks for it, not on the sheet's own rebuild beat. The buttons are drawn before the
+	 * sheet is ever opened, so waiting for a rebuild left them as bare rings -- two black holes -- until something else
+	 * happened to rebuild the sheet, which is how they were reported. A failed lookup is retried once a second, so a
+	 * mission whose icons are not loaded yet fills in by itself.
 	 */
-	private void refreshArt(final MacroPlanExecutor executor) {
-		if (executor == null) {
-			return;
+	private Texture buttonArt(final Sheet which, final MacroPlanExecutor executor) {
+		if (which == Sheet.NONE) {
+			return null;
+		}
+		final Texture cached = (which == Sheet.ARMY) ? this.artArmy : this.artBuild;
+		if ((cached != null) || (executor == null)) {
+			return cached;
+		}
+		if (TimeUtils.millis() < this.artRetryAtMs) {
+			return null;
+		}
+		this.artRetryAtMs = TimeUtils.millis() + 1000L;
+		if (this.icons == null) {
+			this.icons = new HeroTrayIcons(this.ui.dataSource);
 		}
 		if (this.artBuild == null) {
-			this.artBuild = firstIcon(executor.available(false));
+			this.artBuild = firstMasked(executor.available(false));
 		}
 		if (this.artArmy == null) {
-			this.artArmy = firstIcon(executor.available(true));
+			this.artArmy = firstMasked(executor.available(true));
 		}
+		return (which == Sheet.ARMY) ? this.artArmy : this.artBuild;
 	}
 
-	private Texture firstIcon(final List<War3ID> rawcodes) {
+	private Texture firstMasked(final List<War3ID> rawcodes) {
 		for (final War3ID rawcode : rawcodes) {
-			final Texture icon = iconOf(rawcode, MacroTicketKind.BUILD);
-			if (icon != null) {
-				return icon;
+			final IconUI icon = iconUI(rawcode, MacroTicketKind.BUILD);
+			if (icon == null) {
+				continue;
+			}
+			final Texture masked = this.icons.masked(icon.getIconPath());
+			if (masked != null) {
+				return masked;
 			}
 		}
 		return null;
 	}
+
 
 	private void drawPanel(final ShapeRenderer shapes) {
 		final float leftEdge = sx(panelLeftDp());
@@ -1232,6 +1268,12 @@ final class MacroPanel {
 	boolean tap(final float worldX, final float worldY, final MacroPlanExecutor executor) {
 		layoutInterface();
 		this.lastExecutor = executor;
+		if (this.scrollTravelDp > 6f) {
+			// The finger arrived by dragging the list: the lift is the end of a scroll, not a tap on whatever row it
+			// happened to stop over. Removing a ticket because a scroll ended on it would be the worst kind of surprise.
+			this.scrollTravelDp = 0f;
+			return true;
+		}
 		final float x = xDp(worldX);
 		final float y = yDp(worldY);
 		if (this.sheet == Sheet.NONE) {
@@ -1345,6 +1387,83 @@ final class MacroPanel {
 			return true;
 		}
 		return false;
+	}
+
+	/**
+	 * A thumb landed inside the sheet: the drag is the sheet's, not the stick's.
+	 * <p>
+	 * The queue and the icons are both longer than the column they are drawn in, and paging alone was reported as "the
+	 * list is still not scrollable". A finger on the sheet can only plausibly mean the sheet, since the stick is under it
+	 * and the hero cannot be steered through a modal anyway, so the drag scrolls whichever column it started in.
+	 *
+	 * @return true when this point belongs to the sheet, so the caller gives it the whole drag
+	 */
+	boolean beginScroll(final float worldX, final float worldY) {
+		layoutInterface();
+		final float x = xDp(worldX);
+		final float y = yDp(worldY);
+		if ((this.sheet == Sheet.NONE) || !insidePanel(x, y)) {
+			return false;
+		}
+		final MacroLayout.Sheet sheet = geometry();
+		final boolean inQueue = (x <= sheet.queueRight()) && (y >= sheet.rowsBottom()) && (y <= sheet.rowsTop());
+		final boolean inGrid = (x >= sheet.gridLeft()) && (x <= sheet.bodyRight()) && (y >= sheet.bodyBottom())
+				&& (y <= sheet.bodyTop());
+		if (!inQueue && !inGrid) {
+			// The header, the tabs and the footer are taps, not scrolls: a drag there is not the sheet's to keep.
+			return false;
+		}
+		this.scrollQueue = inQueue;
+		this.scrolling = true;
+		this.scrollLastYDp = y;
+		this.scrollAccDp = 0f;
+		this.scrollTravelDp = 0f;
+		return true;
+	}
+
+	/** The thumb moves: rows step under it in the queue, and the icons follow it in their column. */
+	void dragScroll(final float worldX, final float worldY) {
+		if (!this.scrolling) {
+			return;
+		}
+		final float y = yDp(worldY);
+		final float dy = y - this.scrollLastYDp;
+		this.scrollLastYDp = y;
+		this.scrollTravelDp += Math.abs(dy);
+		if (this.scrollQueue) {
+			this.scrollAccDp += dy;
+			final int rows = MacroLayout.rowsForDrag(this.scrollAccDp);
+			if (rows != 0) {
+				this.scrollAccDp -= rows * (MacroLayout.ROW + MacroLayout.ROW_GAP);
+				nudgeQueue(rows);
+			}
+			return;
+		}
+		// The icons are laid out from the scroll when the sheet is rebuilt, so the rebuild is what moves them. It is
+		// throttled: a rebuild per finger sample would ask the engine for its state sixty times a second.
+		this.scrollDp = MacroLayout.clampScroll(this.scrollDp + dy, this.gridContentDp, bodyHeightDp());
+		if ((TimeUtils.millis() - this.scrollRebuildAtMs) >= 80L) {
+			this.scrollRebuildAtMs = TimeUtils.millis();
+			this.cells = null;
+		}
+	}
+
+	void endScroll() {
+		this.scrolling = false;
+	}
+
+	boolean scrolling() {
+		return this.scrolling;
+	}
+
+	/** One row of the queue, for a drag. Paging a whole page is what the chips do; a finger moves one row at a time. */
+	private void nudgeQueue(final int rows) {
+		final int fit = queueRowsFit();
+		final int moved = MacroLayout.clampFirstRow(this.queueFirstRow + rows, this.queueCount, fit);
+		if (moved != this.queueFirstRow) {
+			this.queueFirstRow = moved;
+			this.cells = null;
+		}
 	}
 
 	/** Whether the point is on the panel at all: the two buttons, or the sheet while it is open. */
